@@ -50,6 +50,9 @@ import {
   ValidatedVideo,
 } from './pipes/product-video.pipe';
 import { ApiTags } from '@nestjs/swagger';
+import { StockAlertsService } from './stock-alerts/stock-alerts.service';
+import { UsersService } from '../users/users.service';
+import { ErrorCodes } from '../common/errors/error-codes';
 
 // Unpublished products are the admin's work in progress. They are served
 // only on an explicit ?includeDrafts=true from a signed-in admin; anyone
@@ -74,7 +77,11 @@ function draftsAllowed(
 @ApiTags('Products')
 @Controller('products')
 export class ProductsController {
-  constructor(private readonly productsService: ProductsService) {}
+  constructor(
+    private readonly productsService: ProductsService,
+    private readonly stockAlerts: StockAlertsService,
+    private readonly usersService: UsersService,
+  ) {}
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(userRoleEnum.AdminUser)
@@ -121,6 +128,38 @@ export class ProductsController {
     return { data: product, message: 'Product Found' };
   }
 
+  // Wholesale terms, for an approved partner or the panel - never part of
+  // the (public, cached) catalogue. ?ids=1,2,3, at most 100.
+  @UseGuards(JwtAuthGuard)
+  @Get('wholesale-prices')
+  async wholesalePrices(
+    @Query('ids') ids: string | undefined,
+    @CurrentUser() currentUser: CurrentUserPayload,
+  ) {
+    const isAdmin = currentUser.role === userRoleEnum.AdminUser;
+    if (
+      !isAdmin &&
+      !(await this.usersService.isApprovedPartner(currentUser.userId))
+    ) {
+      throw new ForbiddenException({
+        message: 'Wholesale prices are for approved partners',
+        code: ErrorCodes.NOT_A_PARTNER,
+      });
+    }
+    const parsed = [
+      ...new Set(
+        (ids ?? '')
+          .split(',')
+          .map((part) => Number(part.trim()))
+          .filter(
+            (id) => Number.isInteger(id) && id > 0 && id <= 2_147_483_647,
+          ),
+      ),
+    ].slice(0, 100);
+    const prices = await this.productsService.wholesalePrices(parsed);
+    return { data: prices, message: 'Wholesale prices' };
+  }
+
   // "You might also like", from the same categories and brand.
   // Declared above @Get(':id') on purpose: Nest matches routes in order, so
   // a literal segment registered after the wildcard is read as an id.
@@ -160,6 +199,60 @@ export class ProductsController {
     return { data: product, message: 'Product Found' };
   }
 
+  // "Tell me when it is back": whether the signed-in customer is waiting
+  // for this product, and asking / no longer asking.
+  @UseGuards(JwtAuthGuard)
+  @Get(':id/stock-alert')
+  async stockAlertStatus(
+    @Param('id', ParseIdPipe) id: number,
+    @CurrentUser() currentUser: CurrentUserPayload,
+  ) {
+    return {
+      data: await this.stockAlerts.status(id, currentUser.userId),
+      message: 'Back-in-stock alert status',
+    };
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/stock-alert')
+  async subscribeStockAlert(
+    @Param('id', ParseIdPipe) id: number,
+    @CurrentUser() currentUser: CurrentUserPayload,
+  ) {
+    return {
+      data: await this.stockAlerts.subscribe(id, currentUser.userId),
+      message: 'You will get an SMS when it is back in stock',
+    };
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete(':id/stock-alert')
+  async unsubscribeStockAlert(
+    @Param('id', ParseIdPipe) id: number,
+    @CurrentUser() currentUser: CurrentUserPayload,
+  ) {
+    return {
+      data: await this.stockAlerts.unsubscribe(id, currentUser.userId),
+      message: 'Back-in-stock alert removed',
+    };
+  }
+
+  // For the panel: customers waiting for each product (?ids=1,2,3).
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(userRoleEnum.AdminUser)
+  @Get('stock-alerts/waiting')
+  async stockAlertsWaiting(@Query('ids') ids?: string) {
+    const productIds = (ids ?? '')
+      .split(',')
+      .map(Number)
+      .filter((id) => Number.isInteger(id) && id > 0)
+      .slice(0, 200);
+    return {
+      data: await this.stockAlerts.waitingCounts(productIds),
+      message: 'Customers waiting per product',
+    };
+  }
+
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(userRoleEnum.AdminUser)
   @Patch(':id')
@@ -172,6 +265,11 @@ export class ProductsController {
       userId: currentUser.userId,
       label: currentUser.mobile ?? null,
     });
+    // Back in stock (or back on sale): tell whoever was waiting now, not
+    // at the next scheduled pass.
+    if (Number(updated.stock) > 0 && updated.is_published) {
+      void this.stockAlerts.dispatch([id]);
+    }
     return { data: updated, message: 'Product Updated Successfully' };
   }
 

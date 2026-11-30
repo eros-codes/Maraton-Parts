@@ -54,7 +54,16 @@ const IMAGES_DIR = join(__dirname, 'catalog', 'images');
 
 // Tables that survive the wipe: TypeORM's record of applied migrations,
 // and the users table, which is thinned to its admins below instead.
-const KEEP_TABLES = new Set(['migrations', 'typeorm_metadata', 'users']);
+// The hero banners and the articles are the shop's own content, set in the
+// panel - starting the catalogue over does not take them away.
+const KEEP_TABLES = new Set([
+  'migrations',
+  'typeorm_metadata',
+  'users',
+  'banners',
+  'articles',
+  'site_settings',
+]);
 
 export function refuseInProduction(what: string) {
   // A real shop must never be wiped by a seed. The public demo is the one

@@ -3,7 +3,9 @@ import { NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 import {
   BarChart3,
   Boxes,
+  FileText,
   FolderTree,
+  Images,
   Headphones,
   LayoutDashboard,
   LogOut,
@@ -13,6 +15,8 @@ import {
   Percent,
   RotateCcw,
   ScrollText,
+  Search,
+  Share2,
   ShieldCheck,
   ShoppingBag,
   Sliders,
@@ -58,6 +62,15 @@ const NAV = [
       { to: '/security', label: 'امنیت حساب', icon: ShieldCheck },
     ],
   },
+  {
+    group: 'محتوای سایت',
+    items: [
+      { to: '/banners', label: 'بنرها', icon: Images },
+      { to: '/articles', label: 'مقالات', icon: FileText },
+      { to: '/social', label: 'شبکه‌های اجتماعی', icon: Share2 },
+      { to: '/seo', label: 'سئو', icon: Search },
+    ],
+  },
 ];
 
 const TITLES = {
@@ -77,6 +90,10 @@ const TITLES = {
   '/wallets': 'کیف پول‌ها',
   '/audit': 'گزارش فعالیت',
   '/security': 'امنیت حساب',
+  '/seo': 'سئو',
+  '/banners': 'بنرهای صفحه اصلی',
+  '/articles': 'مقالات',
+  '/social': 'شبکه‌های اجتماعی',
 };
 
 export default function Layout() {
@@ -84,22 +101,29 @@ export default function Layout() {
   const location = useLocation();
   const [open, setOpen] = useState(false);
   const [openTickets, setOpenTickets] = useState(0);
+  const [pendingPartners, setPendingPartners] = useState(0);
 
   // How many customers are waiting on an answer, next to the menu entry.
   // Re-read on every navigation and whenever a ticket changes status here.
   useEffect(() => {
     if (!isAuthenticated) return undefined;
-    const refresh = () =>
+    const refresh = () => {
       api
         .get('/tickets?status=open&limit=1', { auth: true })
         .then((data) => setOpenTickets(data?.total ?? 0))
         .catch(() => {});
+      // Customers waiting for an answer to a partner (wholesale) request.
+      api
+        .get('/users?partnerStatus=pending&limit=1', { auth: true })
+        .then((data) => setPendingPartners(data?.total ?? 0))
+        .catch(() => {});
+    };
     refresh();
     window.addEventListener(TICKETS_CHANGED, refresh);
     return () => window.removeEventListener(TICKETS_CHANGED, refresh);
   }, [isAuthenticated, location.pathname]);
 
-  const counts = { '/tickets': openTickets };
+  const counts = { '/tickets': openTickets, '/users': pendingPartners };
 
   // The phone menu: Escape closes it, and the page under it stays put
   // while it is open.

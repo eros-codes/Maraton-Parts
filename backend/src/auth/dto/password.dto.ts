@@ -57,3 +57,13 @@ export class ChangePasswordDto {
   @Matches(PASSWORD_PATTERN, { message: PASSWORD_MESSAGE })
   newPassword!: string;
 }
+
+// Signing in with a code sent to the number, instead of the password.
+export class OtpLoginRequestDto extends ForgotPasswordDto {}
+
+export class OtpLoginDto extends ForgotPasswordDto {
+  @NormalizeDigits()
+  @IsString()
+  @Matches(/^\d{6}$/, { message: 'The verification code is 6 digits' })
+  code!: string;
+}

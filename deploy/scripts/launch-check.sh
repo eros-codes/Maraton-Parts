@@ -62,6 +62,8 @@ else
 fi
 is_set SMSIR_ACCOUNT_EXISTS_TEMPLATE_ID && ok "'account exists' SMS template is set" ||
   warn "SMSIR_ACCOUNT_EXISTS_TEMPLATE_ID empty - someone signing up with a registered number gets no SMS"
+is_set SMSIR_RESTOCK_TEMPLATE_ID && ok "'back in stock' SMS template is set" ||
+  warn "SMSIR_RESTOCK_TEMPLATE_ID empty - customers who pressed «موجود شد خبرم کن» get no SMS until it is set"
 silent=()
 for event in PLACED PAID SENT DELIVERED CANCELLED; do
   is_set "SMSIR_ORDER_${event}_TEMPLATE_ID" || silent+=("$event")

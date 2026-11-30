@@ -10,7 +10,7 @@ export default function ReturnPolicy() {
   const days = returnWindowDays;
 
   return (
-    <InfoPage title="شرایط مرجوعی" intro="اگر کالایی که خریده‌اید مناسب نبود، مراحل مرجوع‌کردن آن این است.">
+    <InfoPage seoKey="return-policy" title="شرایط مرجوعی" intro="اگر کالایی که خریده‌اید مناسب نبود، مراحل مرجوع‌کردن آن این است.">
       {days === 0 ? (
         <Section title="مهلت مرجوعی">
           <p>در حال حاضر امکان مرجوع‌کردن کالا وجود ندارد.</p>

@@ -20,6 +20,7 @@ import {
 import { api, buildQuery } from '../lib/api';
 import { usePageTitle } from '../lib/usePageTitle';
 import { useCatalog } from '../context/CatalogContext';
+import { BANNER_TINTS, isInternalLink, useBanners } from '../lib/content';
 import ProductCard from '../components/product/ProductCard';
 import { ConnectionError, SkeletonCard } from '../components/ui/Primitives';
 import {
@@ -27,40 +28,71 @@ import {
   returnWindowLabel,
 } from '../lib/format';
 
-// Banner artwork lives in `public/banners/`: drop a file there and name
-// it here. Anything in `public/` is served as-is at the same path, so
-// `/banners/iphone-17.png` is all it takes - no import, no build step.
-// A slide with no file falls back to a best-seller's photo, and then to
-// a drawn shape, so the hero is never empty.
-const SLIDES = [
+// The hero's slides are set in the panel (Banners). These are what the
+// shop opened with, shown only if the banners cannot be loaded at all.
+// Artwork in `public/banners/` is served as-is at the same path. A slide
+// with no picture borrows a best-seller's photo, and then a drawn shape,
+// so the hero is never empty.
+const FALLBACK_SLIDES = [
   {
+    key: 'dayco',
     eyebrow: 'اصل ایتالیا',
     title: 'تسمه تایم دایکو',
     sub: 'برای پراید، پژو ۴۰۵، ۲۰۶، سمند و ال ۹۰ — با کیت بلبرینگ سفت‌کن.',
     cta: 'دیدن تسمه‌ها',
     to: '/products?search=دایکو',
     image: '/banners/dayco-timing-belt.webp',
-    tint: 'linear-gradient(120deg, #f9f5ee 0%, #f2ebdd 55%, #e3d5bb 100%)',
+    tint: BANNER_TINTS.cream,
   },
   {
+    key: 'ibtico',
     eyebrow: 'ساخت تبریز',
     title: 'بلبرینگ چرخ IBTICO',
     sub: 'بلبرینگ و توپی چرخ با شماره فنی دقیق، ارسال سریع به سراسر ایران.',
     cta: 'دیدن بلبرینگ‌ها',
     to: '/products?search=چرخ',
     image: '/banners/ibtico-wheel-bearing.webp',
-    tint: 'linear-gradient(120deg, #fafaf9 0%, #f0efec 55%, #e4e2dd 100%)',
+    tint: BANNER_TINTS.stone,
   },
   {
+    key: 'hub',
     eyebrow: 'آماده‌ی نصب',
     title: 'توپی چرخ ABS',
     sub: 'توپی کامل با بلبرینگ و چرخ‌دنده‌ی ABS برای پژو ۴۰۵ و ۲۰۶.',
     cta: 'دیدن توپی‌ها',
     to: '/products?search=توپی',
     image: '/banners/wheel-hub-abs.webp',
-    tint: 'linear-gradient(120deg, #f7f3ea 0%, #ece3cf 55%, #d9c59c 100%)',
+    tint: BANNER_TINTS.wheat,
   },
 ];
+
+const toSlide = (banner) => ({
+  key: banner.id,
+  eyebrow: banner.eyebrow,
+  title: banner.title,
+  sub: banner.subtitle,
+  cta: banner.cta_label,
+  to: banner.link,
+  image: banner.image_url,
+  tint: BANNER_TINTS[banner.tint] ?? BANNER_TINTS.cream,
+});
+
+// The slide's button: a store path through the router, an outside
+// address in a new tab.
+function SlideLink({ to, children }) {
+  if (isInternalLink(to)) {
+    return (
+      <Link className="btn btn-primary btn-lg hero-cta" to={to}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <a className="btn btn-primary btn-lg hero-cta" href={to} target="_blank" rel="noopener noreferrer">
+      {children}
+    </a>
+  );
+}
 
 // A tile's icon by its category; anything else takes one from the list.
 const TILE_ICON_BY_SLUG = {
@@ -142,7 +174,7 @@ function Row({ title, icon, link, products, loading, failed }) {
 }
 
 export default function Home() {
-  usePageTitle(null);
+  usePageTitle(null, { seoKey: 'home' });
   const { categories, brands, shop } = useCatalog();
   const [slide, setSlide] = useState(0);
   // Image URLs that failed to load. Kept as state rather than hiding the
@@ -159,12 +191,25 @@ export default function Home() {
   const onSale = useProducts({ onSale: 'true', limit: 10 });
   const newest = useProducts({ sortBy: 'created_at', sortOrder: 'DESC', limit: 10 });
 
+  const banners = useBanners();
+  const SLIDES = useMemo(
+    () => (banners.failed ? FALLBACK_SLIDES : banners.items.map(toSlide)),
+    [banners.failed, banners.items],
+  );
+  const slideCount = SLIDES.length;
+
   useEffect(() => {
+    if (slideCount < 2) return undefined;
     const timer = setInterval(() => {
-      setSlide((current) => (current + 1) % SLIDES.length);
+      setSlide((current) => (current + 1) % slideCount);
     }, 6500);
     return () => clearInterval(timer);
-  }, []);
+  }, [slideCount]);
+
+  // A banner turned off in the panel can leave the index past the end.
+  useEffect(() => {
+    if (slide >= slideCount && slideCount > 0) setSlide(0);
+  }, [slide, slideCount]);
 
   // The slider borrows a real product photo when the shop has one, and
   // falls back to a drawn shape when it does not - an empty catalogue
@@ -178,9 +223,12 @@ export default function Home() {
 
   return (
     <div className="container page">
+      {banners.loading ? (
+        <section className="hero hero-loading" aria-hidden="true" style={{ background: BANNER_TINTS.cream }} />
+      ) : slideCount === 0 ? null : (
       <section
         className="hero"
-        style={{ background: SLIDES[slide].tint, transition: 'background 0.6s ease' }}
+        style={{ background: (SLIDES[slide] ?? SLIDES[0]).tint, transition: 'background 0.6s ease' }}
         onTouchStart={(event) => {
           touchStart.current = event.touches[0].clientX;
         }}
@@ -197,15 +245,17 @@ export default function Home() {
         }}
       >
         {SLIDES.map((item, index) => (
-          <div className="hero-slide" key={item.title} data-active={index === slide}>
+          <div className="hero-slide" key={item.key} data-active={index === slide}>
             <div>
-              <div className="hero-eyebrow">{item.eyebrow}</div>
+              {item.eyebrow ? <div className="hero-eyebrow">{item.eyebrow}</div> : null}
               <h1 className="hero-title">{item.title}</h1>
-              <p className="hero-sub">{item.sub}</p>
-              <Link className="btn btn-primary btn-lg hero-cta" to={item.to}>
-                {item.cta}
-                <ArrowLeft size={17} />
-              </Link>
+              {item.sub ? <p className="hero-sub">{item.sub}</p> : null}
+              {item.cta && item.to ? (
+                <SlideLink to={item.to}>
+                  {item.cta}
+                  <ArrowLeft size={17} />
+                </SlideLink>
+              ) : null}
             </div>
             <div className="hero-art">
               <span className="glow" />
@@ -230,10 +280,12 @@ export default function Home() {
           </div>
         ))}
 
+        {slideCount > 1 ? (
+        <>
         <div className="hero-dots">
           {SLIDES.map((item, index) => (
             <button
-              key={item.title}
+              key={item.key}
               className="hero-dot"
               data-active={index === slide}
               onClick={() => setSlide(index)}
@@ -256,7 +308,10 @@ export default function Home() {
             <ChevronLeft size={18} />
           </button>
         </div>
+        </>
+        ) : null}
       </section>
+      )}
 
       {tiles.length > 0 ? (
         <div className="tiles">

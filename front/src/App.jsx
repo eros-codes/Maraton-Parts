@@ -27,6 +27,7 @@ import NewTicket from './pages/account/NewTicket';
 import TicketDetail from './pages/account/TicketDetail';
 import Favorites from './pages/account/Favorites';
 import ChangePassword from './pages/account/ChangePassword';
+import Partner from './pages/account/Partner';
 
 export default function App() {
   return (
@@ -65,6 +66,7 @@ export default function App() {
           <Route path="wallet" element={<WalletPage />} />
           <Route path="favorites" element={<Favorites />} />
           <Route path="password" element={<ChangePassword />} />
+          <Route path="partner" element={<Partner />} />
         </Route>
 
         <Route path="*" element={<NotFound />} />

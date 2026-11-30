@@ -33,6 +33,14 @@ export class Product {
   @Column({ nullable: false })
   description!: string;
 
+  // What a search engine shows for this product. Empty: the title, and
+  // the start of the description.
+  @Column({ type: 'varchar', length: 70, nullable: true })
+  meta_title!: string | null;
+
+  @Column({ type: 'varchar', length: 170, nullable: true })
+  meta_description!: string | null;
+
   @Column({ nullable: false, unsigned: true })
   price!: number;
 
@@ -46,6 +54,16 @@ export class Product {
 
   @Column({ type: 'int', unsigned: true, nullable: true })
   sale_price?: number | null;
+
+  // What an approved partner pays per unit once one order holds at least
+  // wholesale_min_qty of it. Never part of a catalogue response: listings
+  // are public and cached, so partners (and the panel) read these from
+  // GET /products/wholesale-prices instead.
+  @Column({ type: 'int', unsigned: true, nullable: true, select: false })
+  wholesale_price?: number | null;
+
+  @Column({ type: 'int', unsigned: true, default: 1, select: false })
+  wholesale_min_qty?: number;
 
   @Column({ type: 'datetime', nullable: true })
   sale_starts_at?: Date | null;

@@ -1497,3 +1497,126 @@ table.data tbody tr:last-child td {
   background: linear-gradient(90deg, var(--wheat-500), var(--gold-600));
   transition: width 0.2s ease;
 }
+
+/* Banners: the slide as the home page will show it, roughly. */
+.banner-preview {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  align-items: center;
+  gap: 12px;
+  min-height: 130px;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.banner-preview img {
+  justify-self: center;
+  max-height: 110px;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.banner-preview-eyebrow {
+  color: var(--brand-700);
+}
+
+/* Product picker (articles linked to products). */
+.picker-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.picker-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+}
+
+.picker-chip button {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-500);
+  cursor: pointer;
+}
+
+.picker-chip button:hover {
+  background: var(--line);
+}
+
+.picker-search {
+  position: relative;
+}
+
+.picker-search svg {
+  position: absolute;
+  inset-inline-start: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-400, #999);
+  pointer-events: none;
+}
+
+.picker-search .input {
+  padding-inline-start: 36px;
+}
+
+.picker-results {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.picker-result {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.picker-result:last-child {
+  border-bottom: none;
+}
+
+.picker-result:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.picker-result:disabled {
+  color: var(--ink-400, #999);
+  cursor: default;
+}
+
+.article-links {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.article-links legend {
+  padding: 0 6px;
+}

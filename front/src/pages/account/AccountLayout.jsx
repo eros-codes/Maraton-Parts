@@ -8,6 +8,7 @@ import {
   MapPin,
   Package,
   RotateCcw,
+  Store,
   User,
   Wallet,
 } from 'lucide-react';
@@ -22,6 +23,7 @@ const LINKS = [
   { to: '/account/addresses', label: 'آدرس‌ها', icon: MapPin },
   { to: '/account/wallet', label: 'کیف پول', icon: Wallet },
   { to: '/account/favorites', label: 'علاقه‌مندی‌ها', icon: Heart },
+  { to: '/account/partner', label: 'همکاری و خرید عمده', icon: Store },
   { to: '/account/password', label: 'تغییر رمز عبور', icon: KeyRound },
 ];
 

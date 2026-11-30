@@ -12,6 +12,7 @@ import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
 import { translateError } from '../lib/errorMessages';
 import { coverImage, effectivePrice } from '../lib/format';
+import { useWholesalePrices, wholesaleUnitPrice } from '../lib/wholesale';
 
 const CartContext = createContext(null);
 const GUEST_KEY = 'maratonparts.guestCart';
@@ -330,18 +331,41 @@ export function CartProvider({ children }) {
     setLines([]);
   }, []);
 
+  // An approved partner's basket at wholesale prices, on whatever it holds
+  // enough of. The shop's own price stays on the line as retailPrice.
+  const productIds = useMemo(() => lines.map((line) => line.productId), [lines]);
+  const wholesale = useWholesalePrices(productIds);
+  const pricedLines = useMemo(
+    () =>
+      wholesale.size === 0
+        ? lines
+        : lines.map((line) => {
+            const terms = wholesale.get(Number(line.productId));
+            const retail = Number(line.unitPrice ?? 0);
+            const unitPrice = wholesaleUnitPrice(retail, line.quantity, terms);
+            return {
+              ...line,
+              unitPrice,
+              retailPrice: retail,
+              wholesale: terms ?? null,
+              wholesaleApplied: unitPrice < retail,
+            };
+          }),
+    [lines, wholesale],
+  );
+
   const totals = useMemo(() => {
-    const count = lines.reduce((sum, line) => sum + line.quantity, 0);
-    const goods = lines.reduce(
+    const count = pricedLines.reduce((sum, line) => sum + line.quantity, 0);
+    const goods = pricedLines.reduce(
       (sum, line) => sum + Number(line.unitPrice ?? 0) * line.quantity,
       0,
     );
     return { count, goods };
-  }, [lines]);
+  }, [pricedLines]);
 
   const value = useMemo(
     () => ({
-      lines,
+      lines: pricedLines,
       loading,
       settled,
       count: totals.count,
@@ -354,7 +378,7 @@ export function CartProvider({ children }) {
       refreshGuest,
       clearLocal,
     }),
-    [lines, loading, settled, totals, add, increase, decrease, remove, loadServerCart, refreshGuest, clearLocal],
+    [pricedLines, loading, settled, totals, add, increase, decrease, remove, loadServerCart, refreshGuest, clearLocal],
   );
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

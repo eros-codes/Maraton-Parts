@@ -3,6 +3,8 @@
 enum OtpPurposeEnum {
   Register = 'register',
   PasswordReset = 'password_reset',
+  // Signing in with a code instead of the password.
+  Login = 'login',
 }
 
 export default OtpPurposeEnum;

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ExternalLink, FileText } from 'lucide-react';
-import { ARTICLES } from '../lib/articles';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import ArticleCard from './ArticleCard';
+import { useArticleList } from '../lib/articles';
 
 // The articles, in a framed shelf that scrolls sideways. Each card opens its
-// PDF in a new tab. A touch screen scrolls it by hand; with a mouse, the
+// PDF, or the page it links to, in a new tab. A touch screen scrolls it by hand; with a mouse, the
 // arrows do, since most mice have no sideways wheel.
 export default function ArticlesShelf() {
+  const ARTICLES = useArticleList();
   const track = useRef(null);
   const [edges, setEdges] = useState({ start: true, end: false });
 
@@ -23,7 +25,7 @@ export default function ArticlesShelf() {
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [measure]);
+  }, [measure, ARTICLES.length]);
 
   // One step is most of the visible width, so the next cards come in whole.
   const step = (direction) => {
@@ -64,27 +66,7 @@ export default function ArticlesShelf() {
 
         <div className="articles-shelf-track" ref={track} onScroll={measure}>
           {ARTICLES.map((article) => (
-            <a
-              key={article.file}
-              className="article-card"
-              href={`/articles/${article.file}`}
-              target="_blank"
-              rel="noopener"
-            >
-              <span className="article-card-cover" aria-hidden="true">
-                <FileText size={34} strokeWidth={1.6} />
-                <span className="article-card-type">PDF</span>
-              </span>
-              <span className="article-card-title">{article.title}</span>
-              {article.summary ? (
-                <span className="article-card-summary">{article.summary}</span>
-              ) : null}
-              <span className="article-card-open">
-                مطالعه
-                <ExternalLink size={13} />
-                <span className="sr-only">(در زبانه‌ی جدید)</span>
-              </span>
-            </a>
+            <ArticleCard key={article.key} article={article} />
           ))}
         </div>
       </fieldset>

@@ -8,7 +8,7 @@ export default function Privacy() {
   const { name } = useShopInfo();
 
   return (
-    <InfoPage
+    <InfoPage seoKey="privacy"
       title="حریم خصوصی"
       intro={`این صفحه توضیح می‌دهد ${name} چه اطلاعاتی از شما نگه می‌دارد و آن‌ها را در اختیار چه کسانی می‌گذارد.`}
     >

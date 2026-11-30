@@ -57,6 +57,11 @@ import {
   MAX_MONEY_AMOUNT,
   MAX_OPEN_PAYMENT_SESSIONS_PER_USER,
 } from '../common/constants/money';
+import {
+  quantitiesByProduct,
+  unitPriceFor,
+  wholesaleTermsForBuyer,
+} from '../products/utils/wholesale';
 import { AppError } from '../common/errors/app-error';
 import { toAsciiDigits } from '../common/validation/normalize';
 import { escapeLikePattern } from '../products/utils/product-search';
@@ -396,6 +401,8 @@ export class OrdersService {
     this.assertAllForSale(products);
 
     const resolved = this.productsFor(dto.items, products);
+    const ordered = quantitiesByProduct(dto.items);
+    const wholesale = await wholesaleTermsForBuyer(manager, userId, productIds);
     const wanted = new Map<number, number>();
     const lines = dto.items.map((item, index) => {
       const product = resolved[index];
@@ -405,7 +412,11 @@ export class OrdersService {
         throw this.insufficientStock(product, Number(product.stock), total);
       }
       return {
-        price: product.effectivePrice(),
+        price: unitPriceFor(
+          product,
+          ordered.get(product.id) ?? item.quantity,
+          wholesale.get(product.id),
+        ),
         quantity: item.quantity,
       };
     });
@@ -570,6 +581,14 @@ export class OrdersService {
         // The same product twice in one request is one object here, so the
         // second line sees what the first one took.
         const resolved = this.productsFor(items, products);
+        // An approved partner pays the wholesale price on whatever the order
+        // holds enough of.
+        const ordered = quantitiesByProduct(items);
+        const wholesale = await wholesaleTermsForBuyer(
+          manager,
+          userId,
+          productIds,
+        );
 
         const orderItems = items.map((item, index) => {
           const product = resolved[index];
@@ -585,7 +604,11 @@ export class OrdersService {
 
           return orderItemsRepo.create({
             product,
-            price: product.effectivePrice(),
+            price: unitPriceFor(
+              product,
+              ordered.get(product.id) ?? item.quantity,
+              wholesale.get(product.id),
+            ),
             quantity: item.quantity,
           });
         });
@@ -1024,6 +1047,13 @@ export class OrdersService {
             items,
             lockedProducts.filter((product) => !product.deleted_at),
           );
+          // Priced for the order's owner, not for whoever is editing it.
+          const ordered = quantitiesByProduct(items);
+          const wholesale = await wholesaleTermsForBuyer(
+            manager,
+            order.user?.id,
+            items.map((item) => item.productId),
+          );
           const updatedItems = items.map((item, index) => {
             const product = resolved[index];
             if (Number(product.stock) < item.quantity) {
@@ -1038,7 +1068,11 @@ export class OrdersService {
 
             return orderItemsRepo.create({
               product,
-              price: product.effectivePrice(),
+              price: unitPriceFor(
+                product,
+                ordered.get(product.id) ?? item.quantity,
+                wholesale.get(product.id),
+              ),
               quantity: item.quantity,
             });
           });

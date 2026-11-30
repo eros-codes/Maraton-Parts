@@ -3,12 +3,14 @@ import {
   CreateDateColumn,
   DeleteDateColumn,
   Entity,
+  Index,
   OneToMany,
   OneToOne,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
 import userRoleEnum from '../enums/userRoleEnum';
+import { PartnerStatus } from '../enums/partner-status.enum';
 import { Address } from '../../address/entities/address.entity';
 import { Ticket } from '../../tickets/entities/ticket.entity';
 import { BookmarkProduct } from '../../products/entities/product-bookmark.entity';
@@ -37,6 +39,34 @@ export class User {
     default: userRoleEnum.NormalUser,
   })
   role!: userRoleEnum;
+
+  // Partner (wholesale buyer): approved partners see and pay a product's
+  // wholesale price. The customer applies with the name of their shop or
+  // garage; the admin decides.
+  @Index('IDX_users_partner_status')
+  @Column({
+    type: 'enum',
+    enum: PartnerStatus,
+    default: PartnerStatus.None,
+  })
+  partner_status!: PartnerStatus;
+
+  @Column({ type: 'varchar', length: 120, nullable: true })
+  partner_business_name!: string | null;
+
+  // What the customer wrote with the request.
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  partner_note!: string | null;
+
+  // What the admin wrote back, shown to the customer (a rejection reason).
+  @Column({ type: 'varchar', length: 300, nullable: true })
+  partner_review_note!: string | null;
+
+  @Column({ type: 'datetime', nullable: true })
+  partner_requested_at!: Date | null;
+
+  @Column({ type: 'datetime', nullable: true })
+  partner_reviewed_at!: Date | null;
 
   @OneToMany(() => Address, (address) => address.user)
   addresses!: Address[];

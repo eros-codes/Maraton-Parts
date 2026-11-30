@@ -85,6 +85,8 @@ export const envValidationSchema = Joi.object({
         'SECURITY_ALERT_MOBILES must be mobile numbers like 09123456789, separated by commas',
     }),
   SMSIR_SECURITY_ALERT_TEMPLATE_ID: Joi.string().allow('').optional(),
+  // "Back in stock" SMS: a template with one parameter, PRODUCT.
+  SMSIR_RESTOCK_TEMPLATE_ID: Joi.string().allow('').optional(),
   ALERT_BOT_TOKEN: Joi.string().allow('').optional(),
   ALERT_BOT_CHAT_ID: Joi.string().allow('').optional(),
   ALERT_BOT_API: Joi.string()

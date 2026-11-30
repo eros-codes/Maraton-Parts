@@ -5,6 +5,7 @@ import {
   Plus,
   ShieldCheck,
   ShoppingBag,
+  Store,
   Users as UsersIcon,
   Wallet,
 } from 'lucide-react';
@@ -51,6 +52,10 @@ export default function Users() {
   const fieldErrors = useFieldErrors();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
+  // Partners (wholesale buyers): who is asking, and who has been approved.
+  const [partnerFilter, setPartnerFilter] = useState('');
+  const [reviewing, setReviewing] = useState(null);
+  const [reviewNote, setReviewNote] = useState('');
   const [charging, setCharging] = useState(null);
   const [amount, setAmount] = useState('');
   const [saving, setSaving] = useState(false);
@@ -64,9 +69,15 @@ export default function Users() {
     setLoading(true);
     setFailed(false);
     api
-      .get(`/users${buildQuery({ page, limit: 20, search: search.trim() || undefined })}`, {
-        auth: true,
-      })
+      .get(
+        `/users${buildQuery({
+          page,
+          limit: 20,
+          search: search.trim() || undefined,
+          partnerStatus: partnerFilter || undefined,
+        })}`,
+        { auth: true },
+      )
       .then((data) =>
         setResult(toPage(data, 20)),
       )
@@ -75,7 +86,7 @@ export default function Users() {
         setFailed(true);
       })
       .finally(() => setLoading(false));
-  }, [page, search]);
+  }, [page, search, partnerFilter]);
 
   useEffect(() => {
     const timer = setTimeout(load, search ? 350 : 0);
@@ -93,6 +104,33 @@ export default function Users() {
     } catch (error) {
       toast.error(translateError(error));
     } finally {
+      setSaving(false);
+    }
+  };
+
+  const reviewPartner = async (status) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setSaving(true);
+    try {
+      await api.patch(
+        `/users/${reviewing.id}/partner`,
+        { status, ...(reviewNote.trim() ? { note: reviewNote.trim() } : {}) },
+        { auth: true },
+      );
+      toast.success(
+        status === 'approved'
+          ? 'همکار تأیید شد؛ از این پس قیمت عمده را می‌بیند'
+          : status === 'rejected'
+            ? 'درخواست همکاری رد شد'
+            : 'همکاری لغو شد',
+      );
+      setReviewing(null);
+      load();
+    } catch (error) {
+      toast.error(translateError(error));
+    } finally {
+      busyRef.current = false;
       setSaving(false);
     }
   };
@@ -202,6 +240,21 @@ export default function Users() {
           }}
           placeholder="نام یا موبایل…"
         />
+        <select
+          className="select"
+          style={{ width: 250 }}
+          value={partnerFilter}
+          onChange={(event) => {
+            setPartnerFilter(event.target.value);
+            setPage(1);
+          }}
+          aria-label="همکاری"
+        >
+          <option value="">همه کاربران</option>
+          <option value="pending">درخواست‌های همکاری در انتظار</option>
+          <option value="approved">همکاران (خریداران عمده)</option>
+          <option value="rejected">درخواست‌های ردشده</option>
+        </select>
         <span className="small muted">
           {result.total.toLocaleString('fa-IR')} کاربر
         </span>
@@ -219,7 +272,7 @@ export default function Users() {
 
       <section className="card">
         {loading ? (
-          <TableSkeleton cols={5} />
+          <TableSkeleton cols={6} />
         ) : failed ? (
           <ConnectionError onRetry={load} />
         ) : result.items.length === 0 ? (
@@ -232,6 +285,7 @@ export default function Users() {
                   <th>کاربر</th>
                   <th>موبایل</th>
                   <th>نقش</th>
+                  <th>همکاری</th>
                   <th>عضویت</th>
                   <th />
                 </tr>
@@ -248,6 +302,9 @@ export default function Users() {
                         {user.role === 'admin' ? 'مدیر' : 'مشتری'}
                       </span>
                     </td>
+                    <td>
+                      <PartnerBadge user={user} />
+                    </td>
                     <td className="tiny muted">
                       {formatDate(user.created_at ?? user.createdAt)}
                     </td>
@@ -260,6 +317,19 @@ export default function Users() {
                           <ShoppingBag size={14} />
                           سفارش‌ها
                         </Link>
+                        {user.role !== 'admin' ? (
+                          <Button
+                            size="sm"
+                            variant={user.partner_status === 'pending' ? 'soft' : 'ghost'}
+                            onClick={() => {
+                              setReviewNote(user.partner_review_note ?? '');
+                              setReviewing(user);
+                            }}
+                          >
+                            <Store size={14} />
+                            {user.partner_status === 'pending' ? 'بررسی همکاری' : 'همکاری'}
+                          </Button>
+                        ) : null}
                         <Button size="sm" variant="ghost" onClick={() => openWallet(user)}>
                           <Wallet size={14} />
                           کیف پول
@@ -308,6 +378,74 @@ export default function Users() {
 
         <Pagination page={page} totalPages={result.totalPages} onChange={setPage} />
       </section>
+
+      {reviewing ? (
+        <Modal
+          title={`همکاری — ${reviewing.display_name ?? reviewing.mobile}`}
+          onClose={() => setReviewing(null)}
+          footer={
+            <>
+              {reviewing.partner_status === 'approved' ? (
+                <Button variant="danger" loading={saving} onClick={() => reviewPartner('none')}>
+                  لغو همکاری
+                </Button>
+              ) : (
+                <>
+                  <Button
+                    variant="danger"
+                    loading={saving}
+                    disabled={reviewing.partner_status === 'rejected'}
+                    onClick={() => reviewPartner('rejected')}
+                  >
+                    رد درخواست
+                  </Button>
+                  <Button loading={saving} onClick={() => reviewPartner('approved')}>
+                    تأیید همکار
+                  </Button>
+                </>
+              )}
+            </>
+          }
+        >
+          <div className="stack">
+            <div className="card card-pad stack" style={{ gap: 6 }}>
+              <div className="spread">
+                <span className="small muted">وضعیت</span>
+                <PartnerBadge user={reviewing} always />
+              </div>
+              <div className="spread">
+                <span className="small muted">نام کسب‌وکار</span>
+                <span className="small strong">{reviewing.partner_business_name || '—'}</span>
+              </div>
+              <div className="spread">
+                <span className="small muted">تاریخ درخواست</span>
+                <span className="small">
+                  {reviewing.partner_requested_at ? formatDate(reviewing.partner_requested_at) : '—'}
+                </span>
+              </div>
+              {reviewing.partner_note ? (
+                <div className="small" style={{ lineHeight: 2 }}>
+                  <span className="muted">توضیح مشتری: </span>
+                  {reviewing.partner_note}
+                </div>
+              ) : null}
+            </div>
+            <p className="tiny muted" style={{ margin: 0, lineHeight: 2 }}>
+              همکار تأییدشده، قیمت عمدهٔ هر کالا را از حداقل تعدادِ تعیین‌شده در ویرایش کالا به بالا
+              پرداخت می‌کند. بدون درخواست مشتری هم می‌توانید او را همکار کنید.
+            </p>
+            <Field label="یادداشت برای مشتری (اختیاری)" hint="مثلاً دلیل رد؛ در حساب مشتری نمایش داده می‌شود">
+              <textarea
+                className="textarea"
+                rows={3}
+                maxLength={300}
+                value={reviewNote}
+                onChange={(event) => setReviewNote(event.target.value)}
+              />
+            </Field>
+          </div>
+        </Modal>
+      ) : null}
 
       {charging ? (
         <Modal
@@ -459,4 +597,18 @@ export default function Users() {
       ) : null}
     </>
   );
+}
+
+const PARTNER_LABELS = {
+  pending: ['در انتظار بررسی', 'warning'],
+  approved: ['همکار', 'success'],
+  rejected: ['ردشده', 'danger'],
+  none: ['—', 'muted'],
+};
+
+function PartnerBadge({ user, always = false }) {
+  const status = user.partner_status ?? 'none';
+  if (status === 'none' && !always) return <span className="tiny muted">—</span>;
+  const [label, tone] = PARTNER_LABELS[status] ?? PARTNER_LABELS.none;
+  return <span className={`badge badge-${tone}`}>{status === 'none' ? 'عادی' : label}</span>;
 }

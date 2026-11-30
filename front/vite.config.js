@@ -18,6 +18,13 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, ''),
       },
+      // As nginx does in production: the sitemap and robots.txt are made
+      // by the API.
+      '^/(sitemap\\.xml|robots\\.txt)$': {
+        target: process.env.VITE_PROXY_TARGET || 'http://localhost:3000',
+        changeOrigin: true,
+        rewrite: (path) => `/seo${path}`,
+      },
       // Product images are served by the API from its own uploads folder.
       '/uploads': {
         target: process.env.VITE_PROXY_TARGET || 'http://localhost:3000',

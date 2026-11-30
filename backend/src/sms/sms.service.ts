@@ -111,6 +111,38 @@ export class SmsService {
     }
   }
 
+  // "Back in stock" texts need their own approved template, with one
+  // parameter PRODUCT ("«#PRODUCT#» در ماراتون پارتز موجود شد").
+  // Outside production, without one, the SMS is printed instead.
+  get canSendRestock(): boolean {
+    return (
+      (!!this.apiKey &&
+        !!this.configService.get<string>('SMSIR_RESTOCK_TEMPLATE_ID')) ||
+      !this.isProduction
+    );
+  }
+
+  async sendRestock(mobile: string, productTitle: string): Promise<boolean> {
+    const templateId = this.configService.get<string>(
+      'SMSIR_RESTOCK_TEMPLATE_ID',
+    );
+    // sms.ir template parameters are short; a long title is cut.
+    const product =
+      productTitle.length > 40 ? `${productTitle.slice(0, 39)}…` : productTitle;
+    if (!this.apiKey || !templateId) {
+      if (this.isProduction) return false;
+      console.log(`[SMS] ${mobile}: «${product}» is back in stock`);
+      return true;
+    }
+    const result = await this.sendTemplate(mobile, templateId, {
+      PRODUCT: product,
+    });
+    if (!result.delivered) {
+      this.logger.error(`Back-in-stock SMS to ${mobile}: ${result.error}`);
+    }
+    return result.delivered;
+  }
+
   async sendOtp(mobile: string, code: string): Promise<void> {
     if (!this.apiKey || !this.templateId) {
       if (this.isProduction) {

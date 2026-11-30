@@ -1,3 +1,6 @@
+import { StockAlert } from './entities/stock-alert.entity';
+import { StockAlertsService } from './stock-alerts/stock-alerts.service';
+import { SmsModule } from '../sms/sms.module';
 import { Module } from '@nestjs/common';
 import { ProductsService } from './products.service';
 import { ProductsController } from './products.controller';
@@ -19,12 +22,14 @@ import { ProductImageProcessor } from './images/product-image-processor';
       Category,
       BookmarkProduct,
       ProductImage,
+      StockAlert,
     ]),
+    SmsModule,
     UsersModule,
     CategoriesModule,
   ],
   controllers: [ProductsController],
-  providers: [ProductsService, ProductImageProcessor],
-  exports: [ProductsService],
+  providers: [ProductsService, ProductImageProcessor, StockAlertsService],
+  exports: [ProductsService, StockAlertsService],
 })
 export class ProductsModule {}

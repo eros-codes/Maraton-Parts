@@ -31,7 +31,7 @@ export default function Contact() {
   ].filter(Boolean);
 
   return (
-    <InfoPage title="تماس با ما" intro={`راه‌های ارتباط با ${name}.`}>
+    <InfoPage seoKey="contact" title="تماس با ما" intro={`راه‌های ارتباط با ${name}.`}>
       <Section title="تیکت پشتیبانی">
         <p>
           سؤال درباره‌ی سفارش، پرداخت، مرجوعی یا حساب کاربری را با ثبت تیکت بپرسید؛ پاسخ

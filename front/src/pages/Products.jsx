@@ -70,10 +70,19 @@ export default function Products() {
   const queryString = useMemo(() => buildQuery(query), [query]);
 
   const categoryTitle = categoryById.get(Number(params.get('categoryId')))?.title;
+  const plainListing = !params.get('search') && !params.get('categoryId');
   usePageTitle(
     params.get('search')
       ? `جستجوی «${params.get('search')}»`
       : (categoryTitle ?? 'همه کالاها'),
+    {
+      // The panel's SEO settings apply to the plain listing only; a
+      // category page describes its category.
+      seoKey: plainListing ? 'products' : undefined,
+      description: categoryTitle
+        ? `خرید ${categoryTitle} از ماراتون پارتز، با قیمت روز و ارسال به سراسر ایران.`
+        : undefined,
+    },
   );
 
   // Paging changes only the query string, which the layout does not treat

@@ -70,11 +70,16 @@ export function configureApp(app: NestExpressApplication): void {
     // stored here from running script on this origin, and the explicit
     // cross-origin policy keeps product images usable from a frontend on
     // another domain.
-    setHeaders: (res: ServerResponse) => {
-      res.setHeader(
-        'Content-Security-Policy',
-        "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox",
-      );
+    setHeaders: (res: ServerResponse, filePath: string) => {
+      // An article PDF is the one exception: a browser will not open a PDF
+      // under a sandbox policy, and its viewer runs on its own, not as this
+      // origin. Only the panel uploads them, checked to be PDFs.
+      if (!filePath.toLowerCase().endsWith('.pdf')) {
+        res.setHeader(
+          'Content-Security-Policy',
+          "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox",
+        );
+      }
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     },

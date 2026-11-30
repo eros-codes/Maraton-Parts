@@ -126,6 +126,29 @@ export function AuthProvider({ children }) {
     [loadProfile],
   );
 
+  // Signing in with a code by SMS instead of the password.
+  const requestLoginCode = useCallback(
+    (mobile) => api.post('/auth/login-otp/request', { mobile }),
+    [],
+  );
+
+  const loginWithCode = useCallback(
+    async (mobile, code) => {
+      const data = await api.post('/auth/login-otp', { mobile, code });
+      if (data?.twoFactor) {
+        const error = new Error('two-step sign-in');
+        error.code = 'ADMIN_USE_PANEL';
+        throw error;
+      }
+      setAccessToken(data.accessToken);
+      const identity = readToken(data.accessToken);
+      setUser(identity);
+      void loadProfile(identity);
+      return identity;
+    },
+    [loadProfile],
+  );
+
   const register = useCallback(
     (payload) => api.post('/auth/register', payload),
     [],
@@ -162,6 +185,8 @@ export function AuthProvider({ children }) {
       isAuthenticated: !!user,
       isAdmin: user?.role === 'admin',
       login,
+      requestLoginCode,
+      loginWithCode,
       register,
       verifyOtp,
       logout,
@@ -171,7 +196,7 @@ export function AuthProvider({ children }) {
         api.patch('/auth/password', payload, { auth: true }),
       refreshProfile: () => loadProfile(user),
     }),
-    [user, ready, login, register, verifyOtp, logout, loadProfile],
+    [user, ready, login, requestLoginCode, loginWithCode, register, verifyOtp, logout, loadProfile],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

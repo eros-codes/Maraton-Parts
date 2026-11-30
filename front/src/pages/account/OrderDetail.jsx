@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Ban, Check, Headphones, Package, RotateCcw, Truck } from 'lucide-react';
+import { Ban, Check, Headphones, Package, Printer, RotateCcw, Truck } from 'lucide-react';
 import { api, buildQuery } from '../../lib/api';
 import { useToast } from '../../context/ToastContext';
 import { translateError } from '../../lib/errorMessages';
@@ -9,6 +9,9 @@ import { usePageTitle } from '../../lib/usePageTitle';
 import { useCatalog } from '../../context/CatalogContext';
 import { Button, EmptyState } from '../../components/ui/Primitives';
 import { COD_TIMELINE, ORDER_STATUS, TIMELINE } from './orderStatus';
+import { printInvoice } from '../../lib/printInvoice';
+import CopyButton from '../../components/ui/CopyButton';
+import { useAuth } from '../../context/AuthContext';
 
 const TIMELINE_LABELS = {
   pending: 'ثبت سفارش',
@@ -29,6 +32,7 @@ export default function OrderDetail() {
   const [description, setDescription] = useState('');
   const [sending, setSending] = useState(false);
   const { shop } = useCatalog();
+  const { user } = useAuth();
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   usePageTitle(order ? `سفارش ${order.invoice_number ?? `#${order.id}`}` : 'سفارش');
@@ -133,7 +137,27 @@ export default function OrderDetail() {
               ثبت در {formatDateTime(order.createdAt ?? order.created_at)}
             </div>
           </div>
-          <span className={`badge badge-${status.tone}`}>{status.label}</span>
+          <div className="row" style={{ gap: 8 }}>
+            <span className={`badge badge-${status.tone}`}>{status.label}</span>
+            {/* An invoice once there is a sale: paid, or a cash-on-delivery
+                order taken on - not an unpaid checkout or a cancelled one. */}
+            {order.status !== 'awaiting_payment' && order.status !== 'cancelled' ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  if (
+                    !printInvoice(order, { customerName: user?.display_name })
+                  ) {
+                    toast.error('پنجرهٔ چاپ باز نشد؛ اجازهٔ باز شدن پنجرهٔ جدید (پاپ‌آپ) را بدهید.');
+                  }
+                }}
+              >
+                <Printer size={15} />
+                چاپ فاکتور
+              </Button>
+            ) : null}
+          </div>
         </div>
 
         {!cancelled ? (
@@ -154,11 +178,14 @@ export default function OrderDetail() {
         ) : null}
 
         {order.tracking_code ? (
-          <div className="row card card-pad" style={{ gap: 10, marginTop: 8 }}>
+          <div className="row card card-pad tracking-box" style={{ gap: 10, marginTop: 8 }}>
             <Truck size={20} color="var(--brand-600)" />
-            <div>
-              <div className="small strong">
-                کد رهگیری مرسوله: <bdi>{order.tracking_code}</bdi>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="small strong row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                <span>
+                  کد رهگیری مرسوله: <bdi dir="ltr" className="tracking-code">{order.tracking_code}</bdi>
+                </span>
+                <CopyButton value={order.tracking_code} />
               </div>
               {order.shipping_method_title ? (
                 <div className="tiny muted">

@@ -25,6 +25,7 @@ import {
 } from '../auth/decorators/current-user.decorator';
 import { ParseIdPipe } from '../common/pipes/parse-id.pipe';
 import { ApiTags } from '@nestjs/swagger';
+import { PartnerRequestDto, ReviewPartnerDto } from './dto/partner.dto';
 
 @ApiTags('Users')
 @Controller('users')
@@ -51,6 +52,36 @@ export class UsersController {
   async findAll(@Query() query: FilterUserDto) {
     const users = await this.usersService.findAll(query);
     return { data: users, message: 'Users Found' };
+  }
+
+  // A customer asks to buy at wholesale prices. The answer shows on their
+  // profile (partner_status, partner_review_note).
+  @UseGuards(JwtAuthGuard)
+  @Post('me/partner-request')
+  async requestPartnership(
+    @Body() dto: PartnerRequestDto,
+    @CurrentUser() currentUser: CurrentUserPayload,
+  ) {
+    const user = await this.usersService.requestPartnership(
+      currentUser.userId,
+      dto,
+    );
+    return { data: user, message: 'Partner request sent' };
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(userRoleEnum.AdminUser)
+  @Patch(':id/partner')
+  async reviewPartnership(
+    @Param('id', ParseIdPipe) id: number,
+    @Body() dto: ReviewPartnerDto,
+    @CurrentUser() currentUser: CurrentUserPayload,
+  ) {
+    const user = await this.usersService.reviewPartnership(id, dto, {
+      userId: currentUser.userId,
+      label: currentUser.mobile ?? null,
+    });
+    return { data: user, message: 'Partner status updated' };
   }
 
   @UseGuards(JwtAuthGuard)

@@ -30,6 +30,11 @@ const fakeResponse = () => {
 };
 const fakeRequest = { protocol: 'https', get: () => 'shop.example' } as any;
 
+// No settings saved in the panel: .env is what /shop/info reports.
+const noSettings = {
+  socialLinks: () => Promise.resolve({ instagramUrl: null, telegramUrl: null }),
+} as any;
+
 describe('link previews', () => {
   it('escapes everything typed in the panel', () => {
     expect(escapeHtml(`"><script>alert('x')</script>&`)).toBe(
@@ -68,6 +73,7 @@ describe('link previews', () => {
       const controller = new ShopController(
         products as any,
         config({ FRONTEND_URL: 'https://shop.example/' }),
+        noSettings,
       );
       const { response, sent } = fakeResponse();
 
@@ -96,7 +102,11 @@ describe('link previews', () => {
         findBySlug: jest.fn(),
         findOne: jest.fn().mockResolvedValue(product),
       };
-      const controller = new ShopController(products as any, config({}));
+      const controller = new ShopController(
+        products as any,
+        config({}),
+        noSettings,
+      );
 
       await controller.productPreview(
         '4',
@@ -112,7 +122,11 @@ describe('link previews', () => {
         findBySlug: jest.fn().mockRejectedValue(new NotFoundException()),
         findOne: jest.fn(),
       };
-      const controller = new ShopController(products as any, config({}));
+      const controller = new ShopController(
+        products as any,
+        config({}),
+        noSettings,
+      );
       const { response, sent } = fakeResponse();
 
       await controller.productPreview(
@@ -136,23 +150,27 @@ describe('return window', () => {
     expect(returnWindowDays(config({}))).toBe(7);
   });
 
-  it('is what the storefront is told', () => {
+  it('is what the storefront is told', async () => {
     const controller = new ShopController(
       {} as any,
       config({ RETURN_WINDOW_DAYS: 14 }),
+      noSettings,
     );
-    expect(controller.info().data).toMatchObject({ returnWindowDays: 14 });
+    expect((await controller.info()).data).toMatchObject({
+      returnWindowDays: 14,
+    });
   });
 });
 
 describe('GET /shop/info - business details', () => {
-  it('leaves out what is not set, rather than inventing it', () => {
+  it('leaves out what is not set, rather than inventing it', async () => {
     const controller = new ShopController(
       {} as any,
       config({ SHOP_PHONE: '021-1234', SHOP_EMAIL: '  ', ENAMAD_ID: '123' }),
+      noSettings,
     );
 
-    const { business } = controller.info().data;
+    const { business } = (await controller.info()).data;
 
     expect(business.phone).toBe('021-1234');
     expect(business.email).toBeNull();
@@ -161,7 +179,7 @@ describe('GET /shop/info - business details', () => {
     expect(business.enamad).toBeNull();
   });
 
-  it('states the payment, tax and cash-on-delivery rules the API enforces', () => {
+  it('states the payment, tax and cash-on-delivery rules the API enforces', async () => {
     const controller = new ShopController(
       {} as any,
       config({
@@ -171,9 +189,10 @@ describe('GET /shop/info - business details', () => {
         ENAMAD_ID: '123',
         ENAMAD_CODE: 'AbC',
       }),
+      noSettings,
     );
 
-    expect(controller.info().data).toMatchObject({
+    expect((await controller.info()).data).toMatchObject({
       paymentWindowMinutes: 20,
       taxRatePercent: 9,
       codMaxAmount: 5_000_000,

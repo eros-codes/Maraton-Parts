@@ -31,6 +31,8 @@ export default function Products() {
     return id ? { mode: 'edit', id } : null;
   });
   const [removing, setRemoving] = useState(null);
+  // Customers waiting for an SMS when each out-of-stock product is back.
+  const [waiting, setWaiting] = useState({});
   const [deleteLoading, setDeleteLoading] = useState(false);
 
   const load = useCallback(() => {
@@ -48,13 +50,23 @@ export default function Products() {
         })}`,
         { auth: true },
       )
-      .then((data) =>
+      .then((data) => {
+        const items = data?.items ?? [];
         setResult({
-          items: data?.items ?? [],
+          items,
           total: data?.total ?? 0,
           totalPages: data?.totalPages ?? 1,
-        }),
-      )
+        });
+        const empty = items.filter((item) => Number(item.stock) === 0).map((item) => item.id);
+        if (empty.length) {
+          api
+            .get(`/products/stock-alerts/waiting?ids=${empty.join(',')}`, { auth: true })
+            .then((counts) => setWaiting(counts ?? {}))
+            .catch(() => setWaiting({}));
+        } else {
+          setWaiting({});
+        }
+      })
       .catch(() => {
         setResult({ items: [], total: 0, totalPages: 1 });
         setFailed(true);
@@ -175,6 +187,15 @@ export default function Products() {
                         >
                           {Number(product.stock ?? 0).toLocaleString('fa-IR')}
                         </span>
+                        {waiting[product.id] ? (
+                          <div
+                            className="tiny muted"
+                            style={{ marginTop: 4 }}
+                            title="مشتری‌هایی که «موجود شد خبرم کن» را زده‌اند؛ با شارژ موجودی پیامک می‌گیرند"
+                          >
+                            {Number(waiting[product.id]).toLocaleString('fa-IR')} نفر منتظر
+                          </div>
+                        ) : null}
                       </td>
                       <td>
                         <span

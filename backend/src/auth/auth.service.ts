@@ -250,6 +250,44 @@ export class AuthService {
     return { mobile };
   }
 
+  // Signing in with a code instead of the password, step one. Exactly like
+  // forgotPassword: a code only reaches a number with an account, and the
+  // answer is the same either way - verifying against a number without
+  // one fails as a wrong code does, so this tells nobody who is
+  // registered. Only the owner of the phone learns it (no SMS arrives).
+  async requestLoginCode(mobile: string): Promise<{ mobile: string }> {
+    this.assertSmsAvailable();
+    const user = await this.userService.findOneByMobile(mobile);
+    const code = await this.storeCode(mobile, OtpPurposeEnum.Login, {
+      usable: !!user,
+    });
+    if (code) this.sendInBackground(mobile, OtpPurposeEnum.Login, code);
+    return { mobile };
+  }
+
+  // Step two. A correct code proves the phone, which is also the way out
+  // of a password lock - so it clears one. Admins with two-step sign-in
+  // still get the challenge instead of a session.
+  async loginWithCode(
+    mobile: string,
+    code: string,
+  ): Promise<
+    { accessToken: string; refreshToken: string } | TwoFactorChallenge
+  > {
+    await this.consumeOtp(mobile, OtpPurposeEnum.Login, code);
+    const user = await this.userService.findOneByMobile(mobile);
+    if (!user) {
+      throw AppError.badRequest(
+        ErrorCodes.OTP_NOT_FOUND,
+        'No verification code is pending for this mobile number - request a new one',
+      );
+    }
+    await this.lockouts.clear(mobile);
+    const challenge = await this.twoFactor.challengeFor(user);
+    if (challenge) return challenge;
+    return this.issueTokens(user);
+  }
+
   // Writes the pending code for (number, purpose) after checking the
   // resend cooldown and the hourly cap. Returns the code to send, or null
   // when the row is a decoy whose hash nothing matches.

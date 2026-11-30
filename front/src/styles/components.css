@@ -37,11 +37,13 @@
 }
 
 /* The gold gear mark, then the name in Persian over the name in Latin. */
+/* Given a little room on every side: the mark, the Persian name and the
+   Latin one each sit apart instead of packed together. */
 .logo {
   display: flex;
   align-items: center;
-  gap: 10px;
-  line-height: 1.1;
+  gap: 14px;
+  line-height: 1.15;
   flex-shrink: 0;
 }
 
@@ -54,19 +56,21 @@
 .logo-text {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 7px;
 }
 
+/* The Persian name a step lighter, the Latin one a step heavier: the two
+   lines used to be Black over a thin small-caps line. */
 .logo-mark {
   font-size: 21px;
-  font-weight: 900;
+  font-weight: 700;
   color: #c8aa6f;
   white-space: nowrap;
 }
 
 .logo-tag {
-  font-size: 10.5px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 700;
   /* The darker gold: at 10px the lighter one is too faint to read on white. */
   color: var(--gold-700);
   letter-spacing: 1.6px;
@@ -370,24 +374,36 @@
   display: flex;
 }
 
-/* An 8px dot is drawn, but the padding around it is what a thumb hits. */
+/* An 8px dot is drawn, but the padding around it is what a thumb hits.
+   The dot itself is the ::before, so its corners are its own and the
+   active one is a true pill. */
 .hero-dot {
   box-sizing: content-box;
   width: 8px;
   height: 8px;
   padding: 8px 4px;
-  border-radius: 50%;
   border: none;
-  background: rgba(0, 0, 0, 0.2);
-  background-clip: content-box;
+  background: none;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: width 0.2s ease;
+}
+
+.hero-dot::before {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background-color: rgba(0, 0, 0, 0.2);
+  transition: background-color 0.2s ease;
 }
 
 .hero-dot[data-active='true'] {
   width: 24px;
-  border-radius: var(--radius-pill);
-  background: var(--gold-600);
+}
+
+.hero-dot[data-active='true']::before {
+  background-color: var(--gold-600);
 }
 
 .hero-nav {
@@ -1622,6 +1638,10 @@ line-height: 20px;
   gap: 28px;
 }
 
+.footer-grid[data-columns='5'] {
+  grid-template-columns: 1.3fr repeat(4, 1fr);
+}
+
 .footer h4 {
   color: #fff;
   font-size: 14.5px;
@@ -1890,7 +1910,8 @@ line-height: 20px;
   .sort-tabs::-webkit-scrollbar {
     display: none;
   }
-  .footer-grid {
+  .footer-grid,
+  .footer-grid[data-columns='5'] {
     grid-template-columns: 1fr 1fr;
   }
 }
@@ -1917,6 +1938,12 @@ line-height: 20px;
     gap: 10px;
     padding-block: 10px;
   }
+  .logo {
+    gap: 10px;
+  }
+  .logo-text {
+    gap: 5px;
+  }
   .logo-mark {
     font-size: 17px;
   }
@@ -1924,7 +1951,7 @@ line-height: 20px;
     height: 34px;
   }
   .logo-tag {
-    font-size: 9px;
+    font-size: 9.5px;
     letter-spacing: 1.2px;
   }
   /* Three labelled actions need 181px and will not shrink, which pushed the
@@ -2154,7 +2181,8 @@ line-height: 20px;
     margin-top: 36px;
     padding-block: 32px 20px;
   }
-  .footer-grid {
+  .footer-grid,
+  .footer-grid[data-columns='5'] {
     grid-template-columns: 1fr 1fr;
     gap: 24px 16px;
   }
@@ -2472,4 +2500,95 @@ line-height: 20px;
   .article-card:hover {
     transform: none;
   }
+}
+
+/* Sign-in: password or SMS code, as two equal tabs. */
+.auth-tabs {
+  margin-bottom: 16px;
+}
+
+.auth-tabs .tab {
+  flex: 1 1 0;
+}
+
+/* A button that reads as a link, for small actions inside a sentence. */
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand-600);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Product page: the partner (wholesale) price, for approved partners. It
+   lights up once the chosen quantity reaches the minimum. */
+.wholesale-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.wholesale-box[data-active='true'] {
+  border-style: solid;
+  border-color: var(--accent-600);
+  background: var(--accent-50);
+}
+
+.wholesale-invite {
+  display: inline-block;
+  margin-top: 10px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* One-click copy: the tracking code of a shipped order. */
+.copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--ink-700);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.copy-btn:hover {
+  border-color: var(--ink-300);
+}
+
+.copy-btn[data-copied='true'] {
+  background: var(--success-50);
+  border-color: var(--success-600);
+  color: var(--success-600);
+}
+
+.tracking-code {
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  letter-spacing: 0.5px;
+}
+
+/* Product page: articles linked to this product or its categories. */
+.related-articles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.related-articles .article-card {
+  flex: none;
 }

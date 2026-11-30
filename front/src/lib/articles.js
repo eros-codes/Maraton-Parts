@@ -1,11 +1,10 @@
-// The shop's articles: fixed PDFs, so they live with the storefront rather
-// than in the API. To add or swap one, put the PDF in public/articles/ and
-// list it here; the order here is the order on the page.
-//
-//   file      the PDF's name in public/articles/
-//   title     shown on the card
-//   summary   one or two lines under the title (optional)
-export const ARTICLES = [
+import { useMemo } from 'react';
+import { useArticles } from './content';
+
+// The articles are set in the panel (Articles): an uploaded PDF or a link
+// to a page elsewhere. These six, shipped in public/articles/, are what the
+// shop opened with, shown only if the list cannot be loaded at all.
+const FALLBACK_ARTICLES = [
   {
     file: 'wheel-bearing-failure.pdf',
     title: 'راهنمای تشخیص خرابی بلبرینگ چرخ',
@@ -37,3 +36,22 @@ export const ARTICLES = [
     summary: 'ضربه‌ی چکش، گشتاور مهره و جهت حلقه‌ی ABS؛ چیزهایی که بلبرینگ نو را خراب می‌کند.',
   },
 ];
+
+const fallback = FALLBACK_ARTICLES.map((article) => ({
+  key: article.file,
+  kind: 'pdf',
+  url: `/articles/${article.file}`,
+  title: article.title,
+  summary: article.summary,
+  show_in_footer: true,
+}));
+
+// { key, kind, url, title, summary, show_in_footer }[], in the panel's order.
+export function useArticleList() {
+  const { items, loading, failed } = useArticles();
+  return useMemo(() => {
+    if (failed) return fallback;
+    if (loading) return [];
+    return items.map((article) => ({ ...article, key: article.id }));
+  }, [items, loading, failed]);
+}

@@ -29,6 +29,8 @@ import { VerifyOtpDto } from './dto/verify-otp.dto';
 import {
   ChangePasswordDto,
   ForgotPasswordDto,
+  OtpLoginDto,
+  OtpLoginRequestDto,
   ResetPasswordDto,
 } from './dto/password.dto';
 import {
@@ -113,6 +115,46 @@ export class AuthController {
           result.twoFactor === 'setup'
             ? 'Set up the authenticator app to finish signing in'
             : 'Enter the code from the authenticator app',
+      };
+    }
+    setRefreshTokenCookie(response, result.refreshToken, this.configService);
+    return {
+      data: { accessToken: result.accessToken },
+      message: 'User logged in successfully',
+    };
+  }
+
+  // Signing in with a code by SMS instead of the password. Same limits as
+  // "forgot password", whose shape it copies.
+  @PhoneThrottle(
+    { limit: 5, ttl: 10 * MINUTE },
+    { limit: 30, ttl: 10 * MINUTE },
+  )
+  @HttpCode(HttpStatus.OK)
+  @Post('login-otp/request')
+  async requestLoginCode(@Body() dto: OtpLoginRequestDto) {
+    const result = await this.authService.requestLoginCode(dto.mobile);
+    return {
+      data: result,
+      message: 'If this number has an account, a code is on its way',
+    };
+  }
+
+  @PhoneThrottle(
+    { limit: 10, ttl: 10 * MINUTE },
+    { limit: 60, ttl: 10 * MINUTE },
+  )
+  @HttpCode(HttpStatus.OK)
+  @Post('login-otp')
+  async loginWithCode(
+    @Body() dto: OtpLoginDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.authService.loginWithCode(dto.mobile, dto.code);
+    if ('challengeToken' in result) {
+      return {
+        data: result,
+        message: 'Enter the code from the authenticator app',
       };
     }
     setRefreshTokenCookie(response, result.refreshToken, this.configService);

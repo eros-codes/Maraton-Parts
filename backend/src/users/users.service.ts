@@ -15,6 +15,8 @@ import { DataSource, Repository } from 'typeorm';
 import { RefreshToken } from '../auth/entities/refresh-token.entity';
 import { FilterUserDto } from './dto/filter-users.dto';
 import userRoleEnum from './enums/userRoleEnum';
+import { PartnerStatus } from './enums/partner-status.enum';
+import { PartnerRequestDto, ReviewPartnerDto } from './dto/partner.dto';
 import { BasketItem } from './entities/basket-item.entity';
 import { AuditActor, AuditService } from '../audit/audit.service';
 import {
@@ -162,12 +164,21 @@ export class UsersService {
   // bare array, so the panel could never show past the first page, and its
   // search box sent a `search` the DTO rejected.
   async findAll(query: FilterUserDto): Promise<PaginatedResult<User>> {
-    const { role, search, page, limit } = query;
-    const userQuery = this.userRepository
-      .createQueryBuilder('users')
-      .orderBy('users.id', 'DESC');
+    const { role, partnerStatus, search, page, limit } = query;
+    const userQuery = this.userRepository.createQueryBuilder('users');
+    // Partner requests are worked oldest first.
+    if (partnerStatus === PartnerStatus.Pending) {
+      userQuery.orderBy('users.partner_requested_at', 'ASC');
+    } else {
+      userQuery.orderBy('users.id', 'DESC');
+    }
     if (role) {
       userQuery.andWhere('users.role = :role', { role });
+    }
+    if (partnerStatus) {
+      userQuery.andWhere('users.partner_status = :partnerStatus', {
+        partnerStatus,
+      });
     }
     if (search) {
       userQuery.andWhere(
@@ -180,6 +191,80 @@ export class UsersService {
       .take(limit)
       .getManyAndCount();
     return { items, total, page, limit, totalPages: Math.ceil(total / limit) };
+  }
+
+  async isApprovedPartner(userId: number): Promise<boolean> {
+    const user = await this.userRepository.findOne({
+      where: { id: userId },
+      select: { id: true, partner_status: true },
+    });
+    return user?.partner_status === PartnerStatus.Approved;
+  }
+
+  // A customer asks to become a partner. A rejected customer may ask
+  // again; one already waiting or approved has nothing to ask for.
+  async requestPartnership(
+    userId: number,
+    dto: PartnerRequestDto,
+  ): Promise<User> {
+    const user = await this.findOne(userId);
+    if (user.partner_status === PartnerStatus.Pending) {
+      throw AppError.conflict(
+        ErrorCodes.PARTNER_REQUEST_PENDING,
+        'Your partner request is already waiting for review',
+      );
+    }
+    if (user.partner_status === PartnerStatus.Approved) {
+      throw AppError.conflict(
+        ErrorCodes.ALREADY_PARTNER,
+        'You are already a partner',
+      );
+    }
+    await this.userRepository.update(
+      { id: userId },
+      {
+        partner_status: PartnerStatus.Pending,
+        partner_business_name: dto.businessName,
+        partner_note: dto.note ?? null,
+        partner_review_note: null,
+        partner_requested_at: new Date(),
+        partner_reviewed_at: null,
+      },
+    );
+    await this.auditService.record({
+      action: 'user.partner_requested',
+      entityType: 'user',
+      entityId: userId,
+      actor: { userId, label: user.mobile },
+      changes: { businessName: dto.businessName },
+    });
+    return this.findOne(userId);
+  }
+
+  // The admin approves, rejects, or takes partnership away.
+  async reviewPartnership(
+    userId: number,
+    dto: ReviewPartnerDto,
+    actor: AuditActor,
+  ): Promise<User> {
+    const user = await this.findOne(userId);
+    const previous = user.partner_status;
+    await this.userRepository.update(
+      { id: userId },
+      {
+        partner_status: dto.status,
+        partner_review_note: dto.note ?? null,
+        partner_reviewed_at: new Date(),
+      },
+    );
+    await this.auditService.record({
+      action: 'user.partner_reviewed',
+      entityType: 'user',
+      entityId: userId,
+      actor,
+      changes: { from: previous, to: dto.status, note: dto.note ?? null },
+    });
+    return this.findOne(userId);
   }
 
   async findOne(id: number) {

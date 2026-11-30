@@ -5,6 +5,7 @@ import { api } from '../../lib/api';
 import { formatDate, formatToman } from '../../lib/format';
 import { EmptyState, Pagination } from '../../components/ui/Primitives';
 import { ORDER_STATUS } from './orderStatus';
+import CopyButton from '../../components/ui/CopyButton';
 import { usePageTitle } from '../../lib/usePageTitle';
 
 const PAGE_SIZE = 20;
@@ -79,6 +80,14 @@ export default function Orders() {
 
               <div className="strong">{formatToman(order.total_price)}</div>
             </div>
+            {order.tracking_code ? (
+              <div className="row tiny" style={{ gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+                <span className="muted">
+                  کد رهگیری: <bdi dir="ltr" className="tracking-code">{order.tracking_code}</bdi>
+                </span>
+                <CopyButton value={order.tracking_code} />
+              </div>
+            ) : null}
           </Link>
         );
       })}

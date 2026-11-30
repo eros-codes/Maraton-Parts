@@ -6,6 +6,7 @@ import { translateError } from '../lib/errorMessages';
 import { digitsOnly, imageAt, imageUrl } from '../lib/format';
 import { Button, Field, Modal } from '../components/Primitives';
 import { useFieldErrors } from '../lib/useFieldErrors';
+import SeoFields, { STORE_HOST } from '../components/SeoFields';
 
 const EMPTY = {
   title: '',
@@ -17,6 +18,11 @@ const EMPTY = {
   brandId: '',
   categoryIds: [],
   is_published: true,
+  meta_title: '',
+  meta_description: '',
+  // Wholesale: what an approved partner pays from wholesale_min_qty units on.
+  wholesale_price: '',
+  wholesale_min_qty: '1',
 };
 
 const TABS = ['general', 'specs', 'images'];
@@ -147,7 +153,25 @@ export default function ProductEditor({ mode, productId, initialTab, onClose, on
           brandId: product.brand?.id ?? '',
           categoryIds: (product.categories ?? []).map((category) => category.id),
           is_published: product.is_published ?? true,
+          meta_title: product.meta_title ?? '',
+          meta_description: product.meta_description ?? '',
+          slug: product.slug ?? '',
+          wholesale_price: '',
+          wholesale_min_qty: '1',
         });
+        // Not part of the product's public data: read on their own.
+        api
+          .get(`/products/wholesale-prices?ids=${productId}`, { auth: true })
+          .then((rows) => {
+            const terms = rows?.[0];
+            if (!terms) return;
+            setForm((current) => ({
+              ...current,
+              wholesale_price: terms.price ?? '',
+              wholesale_min_qty: String(terms.minQty ?? 1),
+            }));
+          })
+          .catch(() => undefined);
         setImages(product.images ?? []);
         setVideo(videoOf(product));
         loadedStock.current = Number(product.stock) || 0;
@@ -247,6 +271,11 @@ export default function ProductEditor({ mode, productId, initialTab, onClose, on
       return;
     }
     setPriceError(null);
+    if (form.wholesale_price !== '' && Number(form.wholesale_price) > Number(form.price)) {
+      setTab('general');
+      toast.error('قیمت همکار نمی‌تواند از قیمت کالا بیشتر باشد.');
+      return;
+    }
     const stock = Number(form.stock) || 0;
     busyRef.current = true;
     setSaving(true);
@@ -273,6 +302,16 @@ export default function ProductEditor({ mode, productId, initialTab, onClose, on
             : {}),
         ...(form.categoryIds.length ? { categoryIds: form.categoryIds } : {}),
         is_published: form.is_published,
+        // Empty clears it (the API stores null): the product's own title
+        // and description are used instead.
+        meta_title: form.meta_title.trim(),
+        meta_description: form.meta_description.trim(),
+        ...(form.wholesale_price !== ''
+          ? { wholesale_price: Number(form.wholesale_price) }
+          : isEdit
+            ? { wholesale_price: null }
+            : {}),
+        wholesale_min_qty: Math.max(1, Number(form.wholesale_min_qty) || 1),
         attributes: descriptivePayload(),
       };
 
@@ -322,6 +361,10 @@ export default function ProductEditor({ mode, productId, initialTab, onClose, on
           'weight_grams',
           'brandId',
           'categoryIds',
+          'meta_title',
+          'meta_description',
+          'wholesale_price',
+          'wholesale_min_qty',
         ])
       ) {
         // Every one of these fields is on the first tab; the admin may be
@@ -708,6 +751,65 @@ export default function ProductEditor({ mode, productId, initialTab, onClose, on
                 />
                 در فروشگاه نمایش داده شود
               </label>
+
+              <details className="editor-seo" open={form.wholesale_price !== ''}>
+                <summary className="strong small" style={{ cursor: 'pointer', padding: '6px 0' }}>
+                  قیمت عمده (همکاران)
+                </summary>
+                <div className="grid cols-2" style={{ marginTop: 10 }}>
+                  <Field
+                    label="قیمت همکار (تومان)"
+                    error={fieldErrors.of('wholesale_price')}
+                    hint="خالی یعنی این کالا قیمت عمده ندارد."
+                  >
+                    <input
+                      className="input"
+                      inputMode="numeric"
+                      value={form.wholesale_price}
+                      onChange={(event) => set('wholesale_price', digitsOnly(event.target.value))}
+                    />
+                  </Field>
+                  <Field
+                    label="حداقل تعداد برای قیمت عمده"
+                    error={fieldErrors.of('wholesale_min_qty')}
+                    hint="همکار از این تعداد به بالا (در یک سفارش) قیمت همکار می‌پردازد."
+                  >
+                    <input
+                      className="input"
+                      inputMode="numeric"
+                      value={form.wholesale_min_qty}
+                      onChange={(event) => set('wholesale_min_qty', digitsOnly(event.target.value))}
+                    />
+                  </Field>
+                </div>
+                <p className="tiny muted" style={{ margin: '6px 0 0' }}>
+                  فقط همکاران تأییدشده (بخش کاربران) این قیمت را می‌بینند. اگر قیمت حراج کمتر باشد، همکار
+                  هم همان قیمت حراج را می‌پردازد.
+                </p>
+              </details>
+
+              <details className="editor-seo" open={!!(form.meta_title || form.meta_description)}>
+                <summary className="strong small" style={{ cursor: 'pointer', padding: '6px 0' }}>
+                  سئو (عنوان و توضیحات در گوگل)
+                </summary>
+                <div style={{ marginTop: 10 }}>
+                  <SeoFields
+                    title={form.meta_title}
+                    description={form.meta_description}
+                    onChange={({ title, description }) => {
+                      set('meta_title', title);
+                      set('meta_description', description);
+                    }}
+                    fallbackTitle={form.title ? `${form.title} | ماراتون پارتز` : ''}
+                    fallbackDescription={form.description.slice(0, 160)}
+                    url={`${STORE_HOST} › product › ${form.slug || '…'}`}
+                    errors={{
+                      title: fieldErrors.of('meta_title'),
+                      description: fieldErrors.of('meta_description'),
+                    }}
+                  />
+                </div>
+              </details>
             </div>
           ) : null}
 

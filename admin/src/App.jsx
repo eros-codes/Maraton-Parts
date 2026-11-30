@@ -17,6 +17,10 @@ import Users from './pages/Users';
 import Wallets from './pages/Wallets';
 import AuditLog from './pages/AuditLog';
 import Security from './pages/Security';
+import Seo from './pages/Seo';
+import Banners from './pages/Banners';
+import Articles from './pages/Articles';
+import Social from './pages/Social';
 
 export default function App() {
   return (
@@ -39,6 +43,10 @@ export default function App() {
         <Route path="wallets" element={<Wallets />} />
         <Route path="audit" element={<AuditLog />} />
         <Route path="security" element={<Security />} />
+        <Route path="seo" element={<Seo />} />
+        <Route path="banners" element={<Banners />} />
+        <Route path="articles" element={<Articles />} />
+        <Route path="social" element={<Social />} />
         <Route path="*" element={<Dashboard />} />
       </Route>
     </Routes>

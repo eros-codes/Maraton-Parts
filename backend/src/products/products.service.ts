@@ -125,6 +125,10 @@ export class ProductsService {
       sale_ends_at,
       weight_grams,
       is_published,
+      meta_title,
+      meta_description,
+      wholesale_price,
+      wholesale_min_qty,
     } = createProductDto;
 
     const baseSlug = slugify(slug ?? title);
@@ -143,6 +147,7 @@ export class ProductsService {
         'A sale price above the normal price is not a sale',
       );
     }
+    this.assertWholesaleBelow(wholesale_price, price);
 
     const productId = await this.inSlugTransaction(async (manager) => {
       const product = manager.create(Product, {
@@ -161,6 +166,10 @@ export class ProductsService {
           : {}),
         ...(weight_grams !== undefined ? { weight_grams } : {}),
         ...(is_published !== undefined ? { is_published } : {}),
+        meta_title: meta_title ?? null,
+        meta_description: meta_description ?? null,
+        wholesale_price: wholesale_price ?? null,
+        ...(wholesale_min_qty !== undefined ? { wholesale_min_qty } : {}),
       });
       if (categoryIds?.length) {
         product.categories = await this.lockActiveCategories(
@@ -189,6 +198,41 @@ export class ProductsService {
   }
 
   // The first free "base", "base-2", "base-3"... among live products.
+  // A wholesale price above the shop's own would never be charged (the
+  // lower of the two wins), so it is refused rather than kept as a trap.
+  private assertWholesaleBelow(
+    wholesale: number | null | undefined,
+    price: number,
+  ): void {
+    if (wholesale !== undefined && wholesale !== null && wholesale > price) {
+      throw new BadRequestException(
+        'A wholesale price above the normal price is not a wholesale price',
+      );
+    }
+  }
+
+  // The wholesale terms of these products, for an approved partner or the
+  // panel. Products with no wholesale price come back with price null.
+  async wholesalePrices(
+    ids: number[],
+  ): Promise<
+    Array<{ productId: number; price: number | null; minQty: number }>
+  > {
+    if (!ids.length) return [];
+    const rows = await this.productsRepository.find({
+      where: { id: In(ids) },
+      select: { id: true, wholesale_price: true, wholesale_min_qty: true },
+    });
+    return rows.map((row) => ({
+      productId: row.id,
+      price:
+        row.wholesale_price === null || row.wholesale_price === undefined
+          ? null
+          : Number(row.wholesale_price),
+      minQty: Math.max(1, Number(row.wholesale_min_qty ?? 1)),
+    }));
+  }
+
   private async freeSlug(base: string): Promise<string> {
     const rows = await this.productsRepository
       .createQueryBuilder('product')
@@ -430,9 +474,20 @@ export class ProductsService {
       weight_grams,
       is_published,
       attributes,
+      meta_title,
+      meta_description,
+      wholesale_price,
+      wholesale_min_qty,
     } = updateProductDto;
     const changes: Record<string, unknown> = {};
+    if (wholesale_price !== undefined)
+      changes.wholesale_price = wholesale_price;
+    if (wholesale_min_qty !== undefined)
+      changes.wholesale_min_qty = wholesale_min_qty;
     if (title !== undefined) changes.title = title;
+    if (meta_title !== undefined) changes.meta_title = meta_title;
+    if (meta_description !== undefined)
+      changes.meta_description = meta_description;
     if (description !== undefined) changes.description = description;
     if (price !== undefined) changes.price = price;
     if (weight_grams !== undefined) changes.weight_grams = weight_grams;
@@ -471,6 +526,7 @@ export class ProductsService {
           'A sale price above the normal price is not a sale',
         );
       }
+      this.assertWholesaleBelow(wholesale_price, nextPrice);
 
       if (stock !== undefined) {
         // Optimistic check. The product row is locked above and checkout

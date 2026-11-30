@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Instagram, Send } from 'lucide-react';
 import { useCatalog } from '../../context/CatalogContext';
+import { useArticleList } from '../../lib/articles';
 
 // The year in the copyright line, in the calendar the shop uses. It was
 // written in as ۱۴۰۴.
@@ -18,13 +19,17 @@ export default function Footer() {
   const { shop } = useCatalog();
   const business = shop?.business ?? {};
   const enamad = business.enamad;
+  // Contract 3-1-10: the articles the panel flags for the footer.
+  const articles = useArticleList()
+    .filter((article) => article.show_in_footer)
+    .slice(0, 6);
 
   return (
     <footer className="footer">
       <div className="container">
-        <div className="footer-grid">
+        <div className="footer-grid" data-columns={articles.length ? 5 : 4}>
           <div>
-            <div className="logo" style={{ marginBottom: 12 }}>
+            <div className="logo" style={{ marginBottom: 18 }}>
               <img className="logo-img" src="/logo-mark.svg" alt="" width="62" height="42" />
               <span className="logo-text">
                 <span className="logo-mark" style={{ color: '#fff' }}>
@@ -87,6 +92,17 @@ export default function Footer() {
             <Link to="/account/wallet">کیف پول</Link>
             <Link to="/account/addresses">آدرس‌های من</Link>
           </div>
+
+          {articles.length ? (
+            <div>
+              <h4>مقالات</h4>
+              {articles.map((article) => (
+                <a key={article.key} href={article.url} target="_blank" rel="noopener noreferrer">
+                  {article.title}
+                </a>
+              ))}
+            </div>
+          ) : null}
 
           <div>
             <h4>راهنما</h4>

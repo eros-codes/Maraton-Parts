@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   Heart,
@@ -14,8 +14,11 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useCart } from '../context/CartContext';
+import StockAlertButton from '../components/product/StockAlertButton';
+import ArticleCard from '../components/ArticleCard';
 import { useWishlist } from '../context/WishlistContext';
 import { useAuth } from '../context/AuthContext';
+import { isPartner, useWholesalePrices, wholesaleUnitPrice } from '../lib/wholesale';
 import { useToast } from '../context/ToastContext';
 import { translateError } from '../lib/errorMessages';
 import {
@@ -31,7 +34,7 @@ import {
 } from '../lib/format';
 import { useCatalog } from '../context/CatalogContext';
 import { useInView } from '../lib/useInView';
-import { usePageTitle } from '../lib/usePageTitle';
+import { summary, usePageTitle } from '../lib/usePageTitle';
 import ProductCard from '../components/product/ProductCard';
 import {
   Breadcrumb,
@@ -53,12 +56,14 @@ export default function ProductDetail() {
   const { slug } = useParams();
   const { add } = useCart();
   const wishlist = useWishlist();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const { shop } = useCatalog();
   const toast = useToast();
 
   const [product, setProduct] = useState(null);
   const [related, setRelated] = useState([]);
+  // Articles the panel linked to this product or its categories.
+  const [articles, setArticles] = useState([]);
   const [comments, setComments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [quantity, setQuantity] = useState(1);
@@ -75,6 +80,7 @@ export default function ProductDetail() {
     setLoading(true);
     setQuantity(1);
     setActiveImage(0);
+    setArticles([]);
 
     const path = /^\d+$/.test(slug) ? `/products/${slug}` : `/products/slug/${slug}`;
 
@@ -86,6 +92,10 @@ export default function ProductDetail() {
         void api
           .get(`/products/${data.id}/related?limit=8`)
           .then((items) => !cancelled && setRelated(items ?? []))
+          .catch(() => {});
+        void api
+          .get(`/articles/for-product/${data.id}`)
+          .then((items) => !cancelled && setArticles(items ?? []))
           .catch(() => {});
         void api
           .get(`/comments?productId=${data.id}&limit=20`)
@@ -120,8 +130,19 @@ export default function ProductDetail() {
   const off = discountPercent(product);
   const stock = Number(product?.stock ?? 0);
   const canBuy = !!product && stock > 0;
+  // An approved partner sees the wholesale price and from how many on.
+  const wholesaleIds = useMemo(() => (product?.id ? [product.id] : []), [product?.id]);
+  const wholesale = useWholesalePrices(wholesaleIds).get(Number(product?.id));
+  const partnerPrice = wholesale ? wholesaleUnitPrice(price, wholesale.minQty, wholesale) : null;
 
-  usePageTitle(product?.title);
+  usePageTitle(product?.title, {
+    // Set in the panel's product editor; else the title and the start of
+    // the description.
+    fullTitle: product?.meta_title || undefined,
+    description: product
+      ? product.meta_description || summary(product.description)
+      : undefined,
+  });
 
   // Never more than is on the shelf: eight picked of something that has
   // two left went to the basket one unit at a time, two arrived and an
@@ -311,7 +332,26 @@ export default function ProductDetail() {
               ) : null}
             </div>
 
+            {partnerPrice !== null && partnerPrice < price ? (
+              <div className="wholesale-box" data-active={quantity >= wholesale.minQty}>
+                <span className="badge badge-accent">قیمت همکار</span>
+                <span className="strong">{formatToman(partnerPrice)}</span>
+                <span className="small muted">
+                  {wholesale.minQty > 1
+                    ? `برای ${toPersianDigits(wholesale.minQty)} عدد و بیشتر`
+                    : 'برای هر تعداد'}
+                </span>
+              </div>
+            ) : null}
+            {product && !isPartner(user) && user?.partner_status !== 'pending' ? (
+              <Link to="/account/partner" className="tiny muted wholesale-invite">
+                تعمیرگاه یا فروشگاه دارید؟ با درخواست همکاری، قیمت عمده ببینید
+              </Link>
+            ) : null}
+
             <div className="row buy-actions">
+              {canBuy ? (
+              <>
               <div className="qty">
                 <button
                   onClick={() => setQuantity((value) => Math.max(1, value - 1))}
@@ -341,6 +381,10 @@ export default function ProductDetail() {
                 <ShoppingCart size={18} />
                 افزودن به سبد خرید
               </Button>
+              </>
+              ) : (
+                <StockAlertButton productId={product.id} className="buy-cta" />
+              )}
 
               <button
                 className="icon-btn buy-wish"
@@ -493,6 +537,19 @@ export default function ProductDetail() {
         </div>
       </section>
 
+      {articles.length > 0 ? (
+        <section className="section">
+          <div className="section-head">
+            <h2 className="section-title">مقالات مرتبط</h2>
+          </div>
+          <div className="related-articles">
+            {articles.map((article) => (
+              <ArticleCard key={article.id} article={article} />
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       {related.length > 0 ? (
         <section className="section">
           <div className="section-head">
@@ -516,16 +573,23 @@ export default function ProductDetail() {
             </span>
           )}
         </div>
-        <Button
-          variant="primary"
-          onClick={addToCart}
-          disabled={!canBuy}
-          loading={adding}
-          tabIndex={buyBoxVisible ? -1 : 0}
-        >
-          <ShoppingCart size={17} />
-          {canBuy ? 'افزودن به سبد' : 'ناموجود'}
-        </Button>
+        {canBuy ? (
+          <Button
+            variant="primary"
+            onClick={addToCart}
+            loading={adding}
+            tabIndex={buyBoxVisible ? -1 : 0}
+          >
+            <ShoppingCart size={17} />
+            افزودن به سبد
+          </Button>
+        ) : (
+          <StockAlertButton
+            productId={product.id}
+            size=""
+            tabIndex={buyBoxVisible ? -1 : 0}
+          />
+        )}
       </div>
     </div>
   );

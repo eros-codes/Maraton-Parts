@@ -25,6 +25,8 @@ import { AddressModule } from './address/address.module';
 import { TicketsModule } from './tickets/tickets.module';
 import { ProductsModule } from './products/products.module';
 import { ShopModule } from './shop/shop.module';
+import { SeoModule } from './seo/seo.module';
+import { ContentModule } from './content/content.module';
 import { CategoriesModule } from './categories/categories.module';
 import { BrandsModule } from './brands/brands.module';
 import { ShippingModule } from './shipping/shipping.module';
@@ -61,6 +63,14 @@ import { RemoveProductVariants1791200000000 } from './migrations/1791200000000-R
 import { ProductVideo1791300000000 } from './migrations/1791300000000-ProductVideo';
 import { LoginLockouts1791400000000 } from './migrations/1791400000000-LoginLockouts';
 import { AdminTwoFactor1791500000000 } from './migrations/1791500000000-AdminTwoFactor';
+import { OtpLogin1791600000000 } from './migrations/1791600000000-OtpLogin';
+import { StockAlerts1791700000000 } from './migrations/1791700000000-StockAlerts';
+import { Seo1791800000000 } from './migrations/1791800000000-Seo';
+import { Wholesale1791900000000 } from './migrations/1791900000000-Wholesale';
+import { Banners1792000000000 } from './migrations/1792000000000-Banners';
+import { Articles1792100000000 } from './migrations/1792100000000-Articles';
+import { SiteSettings1792200000000 } from './migrations/1792200000000-SiteSettings';
+import { ArticleLinks1792300000000 } from './migrations/1792300000000-ArticleLinks';
 
 @Module({
   imports: [
@@ -146,6 +156,14 @@ import { AdminTwoFactor1791500000000 } from './migrations/1791500000000-AdminTwo
         ProductVideo1791300000000,
         LoginLockouts1791400000000,
         AdminTwoFactor1791500000000,
+        OtpLogin1791600000000,
+        StockAlerts1791700000000,
+        Seo1791800000000,
+        Wholesale1791900000000,
+        Banners1792000000000,
+        Articles1792100000000,
+        SiteSettings1792200000000,
+        ArticleLinks1792300000000,
       ],
       migrationsRun: process.env.NODE_ENV !== 'production',
       extra: {
@@ -162,6 +180,8 @@ import { AdminTwoFactor1791500000000 } from './migrations/1791500000000-AdminTwo
     TicketsModule,
     ProductsModule,
     ShopModule,
+    SeoModule,
+    ContentModule,
     CategoriesModule,
     BrandsModule,
     ShippingModule,

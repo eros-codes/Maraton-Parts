@@ -36,6 +36,25 @@ export class CreateProductDto {
   @MaxLength(255, { message: 'Description must be at most 255 characters' })
   description!: string;
 
+  // Search-result title and description; empty uses the product's own.
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() || null : value,
+  )
+  @IsString()
+  @MaxLength(70, { message: 'The search title must be at most 70 characters' })
+  meta_title?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() || null : value,
+  )
+  @IsString()
+  @MaxLength(170, {
+    message: 'The search description must be at most 170 characters',
+  })
+  meta_description?: string | null;
+
   @IsInt({ message: 'Price must be an integer' })
   @Min(0, { message: 'Price cannot be negative' })
   @Max(MAX_UNSIGNED_INT32, { message: 'Price is too large' })
@@ -77,6 +96,20 @@ export class CreateProductDto {
   @Min(0, { message: 'Sale price cannot be negative' })
   @Max(MAX_UNSIGNED_INT32, { message: 'Sale price is too large' })
   sale_price?: number;
+
+  // Wholesale: what an approved partner pays per unit, once one order holds
+  // at least wholesale_min_qty of it. null takes the wholesale price off.
+  @IsOptional()
+  @IsInt({ message: 'Wholesale price must be an integer' })
+  @Min(0, { message: 'Wholesale price cannot be negative' })
+  @Max(MAX_UNSIGNED_INT32, { message: 'Wholesale price is too large' })
+  wholesale_price?: number | null;
+
+  @IsOptional()
+  @IsInt({ message: 'Wholesale minimum must be an integer' })
+  @Min(1, { message: 'Wholesale minimum is at least 1' })
+  @Max(100000, { message: 'Wholesale minimum is too large' })
+  wholesale_min_qty?: number;
 
   @IsOptional()
   @IsDateString({}, { message: 'Sale start must be a date' })

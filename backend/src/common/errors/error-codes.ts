@@ -28,6 +28,15 @@ export const ErrorCodes = {
   OUT_OF_STOCK: 'OUT_OF_STOCK',
   // A draft or a deleted product, asked for by id.
   PRODUCT_NOT_FOR_SALE: 'PRODUCT_NOT_FOR_SALE',
+  // "Tell me when it is back" on a product that has stock now.
+  PRODUCT_IN_STOCK: 'PRODUCT_IN_STOCK',
+  // Asking to be a partner while a request is waiting, or once approved.
+  PARTNER_REQUEST_PENDING: 'PARTNER_REQUEST_PENDING',
+  ALREADY_PARTNER: 'ALREADY_PARTNER',
+  // A partner-only read (wholesale prices) by someone who is not one.
+  NOT_A_PARTNER: 'NOT_A_PARTNER',
+  // An article file that is not a PDF.
+  NOT_A_PDF: 'NOT_A_PDF',
   // An upload that passed the type check but could not be decoded - a
   // damaged file, or one with absurd dimensions.
   IMAGE_UNREADABLE: 'IMAGE_UNREADABLE',

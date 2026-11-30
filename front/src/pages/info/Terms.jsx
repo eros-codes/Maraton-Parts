@@ -8,7 +8,7 @@ export default function Terms() {
   const { name, taxRatePercent, paymentWindowMinutes, codMaxAmount } = useShopInfo();
 
   return (
-    <InfoPage
+    <InfoPage seoKey="terms"
       title="قوانین و مقررات"
       intro={`استفاده از فروشگاه ${name} و ثبت سفارش در آن به معنای پذیرفتن شرایط زیر است.`}
     >

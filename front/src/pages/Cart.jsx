@@ -95,7 +95,18 @@ export default function Cart() {
                 </Link>
                 <span className="small muted">
                   {formatToman(line.unitPrice)} × {line.quantity.toLocaleString('fa-IR')}
+                  {line.wholesaleApplied ? (
+                    <span className="badge badge-accent" style={{ marginInlineStart: 8 }}>
+                      قیمت همکار
+                    </span>
+                  ) : null}
                 </span>
+                {line.wholesale && !line.wholesaleApplied && line.quantity < line.wholesale.minQty ? (
+                  <span className="tiny muted">
+                    قیمت همکار ({formatToman(line.wholesale.price)}) از{' '}
+                    {line.wholesale.minQty.toLocaleString('fa-IR')} عدد به بالا
+                  </span>
+                ) : null}
 
                 <div className="row" style={{ gap: 10, marginTop: 4 }}>
                   <div className="qty">

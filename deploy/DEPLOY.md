@@ -321,7 +321,8 @@ sudo tail -f /var/log/nginx/error.log          # nginx
 
 1. خط `DEMO_MODE=true` را **حذف کن.** بدون آن، بک‌اند با sandbox بالا نمی‌آید و اسکریپت بازنشانی هم از کار می‌افتد — این دو محافظ عمدی‌اند.
 2. `ZARINPAL_MODE=production` و `ZARINPAL_MERCHANT_ID` واقعی.
-3. `SMSIR_API_KEY` و `SMSIR_OTP_TEMPLATE_ID` از پنل sms.ir، و ترجیحاً `SMSIR_ACCOUNT_EXISTS_TEMPLATE_ID`.
+3. `SMSIR_API_KEY` و `SMSIR_OTP_TEMPLATE_ID` از پنل sms.ir، و ترجیحاً `SMSIR_ACCOUNT_EXISTS_TEMPLATE_ID`. برای «موجود شد خبرم کن» هم یک قالب با پارامتر `PRODUCT` بساز (مثلاً «#PRODUCT# در ماراتون پارتز موجود شد.») و شناسه‌اش را در `SMSIR_RESTOCK_TEMPLATE_ID` بگذار. ورود با کد پیامکی از همان `SMSIR_OTP_TEMPLATE_ID` استفاده می‌کند.
+   `FRONTEND_URL` باید آدرس واقعی فروشگاه باشد؛ نقشه‌ی سایت (`/sitemap.xml`) لینک‌هایش را از آن می‌سازد. بعد از راه‌اندازی، آن را در Google Search Console ثبت کن.
 4. مشخصات کسب‌وکار (`SHOP_*`) و اینماد (`ENAMAD_ID`، `ENAMAD_CODE`) برای صفحه‌های تماس و قوانین.
 5. `SENTRY_DSN`، تا خطاهای سرور فقط در لاگ گم نشوند.
 6. هشدار امنیتی (یکی از دو راه، یا هر دو):

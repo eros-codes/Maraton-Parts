@@ -6,8 +6,8 @@ import { usePageTitle } from '../../lib/usePageTitle';
 // what the site actually does - the numbers come from the API that enforces
 // them (GET /shop/info), and business details the shop has not filled in
 // are left out instead of being made up.
-export default function InfoPage({ title, intro, children }) {
-  usePageTitle(title);
+export default function InfoPage({ title, intro, seoKey, children }) {
+  usePageTitle(title, { seoKey, description: intro });
   return (
     <div className="container page">
       <Breadcrumb items={[{ label: title }]} />

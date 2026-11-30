@@ -14,6 +14,7 @@ import { Product } from '../products/entities/product.entity';
 import { returnWindowDays } from '../returns/return-window';
 import { DEFAULT_PAYMENT_WINDOW_MINUTES } from '../common/constants/money';
 import { renderLinkPreview, summarise } from './link-preview';
+import { SiteSettingsService } from '../content/site-settings.service';
 
 const SITE_NAME = 'ماراتون پارتز';
 const DEFAULT_COD_MAX_AMOUNT = 20_000_000;
@@ -24,6 +25,7 @@ export class ShopController {
   constructor(
     private readonly productsService: ProductsService,
     private readonly configService: ConfigService,
+    private readonly siteSettings: SiteSettingsService,
   ) {}
 
   // What the storefront states about the shop, from the settings the API
@@ -32,7 +34,7 @@ export class ShopController {
   // its legal and contact pages show. Those are optional: an empty one is
   // null, and the page leaves that line out rather than inventing it.
   @Get('shop/info')
-  info() {
+  async info() {
     const text = (key: string): string | null =>
       this.configService.get<string>(key)?.trim() || null;
     const number = (key: string, fallback: number): number => {
@@ -40,6 +42,8 @@ export class ShopController {
       return Number.isFinite(value) ? value : fallback;
     };
     const enamadId = text('ENAMAD_ID');
+    // Set in the panel; .env is the fallback.
+    const social = await this.siteSettings.socialLinks();
     const enamadCode = text('ENAMAD_CODE');
 
     return {
@@ -57,8 +61,8 @@ export class ShopController {
           email: text('SHOP_EMAIL'),
           address: text('SHOP_ADDRESS'),
           supportHours: text('SHOP_SUPPORT_HOURS'),
-          instagramUrl: text('SHOP_INSTAGRAM_URL'),
-          telegramUrl: text('SHOP_TELEGRAM_URL'),
+          instagramUrl: social.instagramUrl,
+          telegramUrl: social.telegramUrl,
           // The trust seal needs both halves; one without the other is
           // as good as none.
           enamad:
@@ -111,8 +115,11 @@ export class ShopController {
       .send(
         renderLinkPreview({
           siteName: SITE_NAME,
-          title: product.title,
-          description: [price, summarise(product.description)]
+          title: product.meta_title || product.title,
+          description: [
+            price,
+            product.meta_description || summarise(product.description),
+          ]
             .filter(Boolean)
             .join(' — '),
           pageUrl: `${site}/product/${encodeURIComponent(product.slug)}`,
