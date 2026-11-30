@@ -7,6 +7,7 @@ import NotificationEventEnum from './enums/notification-event.enum';
 import { SmsService } from '../sms/sms.service';
 import { Order } from '../orders/entities/order.entity';
 import { isDuplicateEntryError } from '../common/database/mysql-errors';
+import { isDemoMode } from '../common/demo/demo-accounts';
 
 const TEMPLATE_KEYS: Record<NotificationEventEnum, string> = {
   [NotificationEventEnum.OrderPlaced]: 'SMSIR_ORDER_PLACED_TEMPLATE_ID',
@@ -85,7 +86,8 @@ export class OrderNotificationsService {
         { id: record.id },
         { status: 'skipped', error: 'No template configured for this event' },
       );
-      if (this.configService.get('NODE_ENV') !== 'production') {
+      // Printed in development and on the demo, where SMS is not set up.
+      if (this.configService.get('NODE_ENV') !== 'production' || isDemoMode()) {
         this.logger.log(
           `[SMS skipped] ${record.event} for order ${order.id} -> ${record.mobile} ${JSON.stringify(record.parameters)}`,
         );

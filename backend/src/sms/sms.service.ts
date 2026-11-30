@@ -4,6 +4,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { isDemoMode } from '../common/demo/demo-accounts';
 
 interface SmsIrBody {
   status?: number;
@@ -17,12 +18,18 @@ export class SmsService {
   private readonly apiKey?: string;
   private readonly templateId?: string;
   private readonly baseUrl: string;
-  private readonly isProduction: boolean;
+  private readonly printsWhenUnsent: boolean;
 
   constructor(private readonly configService: ConfigService) {
     this.apiKey = this.configService.get<string>('SMSIR_API_KEY');
     this.templateId = this.configService.get<string>('SMSIR_OTP_TEMPLATE_ID');
-    this.isProduction = this.configService.get('NODE_ENV') === 'production';
+    // A message that cannot be sent (no sms.ir key or template) is printed
+    // to the log instead - in development, and on the public demo
+    // (DEMO_MODE=true), where SMS is not set up and the codes are read from
+    // `journalctl -u maraton-parts-api`. A real shop never sets DEMO_MODE,
+    // so there a code never lands in the server's logs.
+    this.printsWhenUnsent =
+      this.configService.get('NODE_ENV') !== 'production' || isDemoMode();
     this.baseUrl =
       this.configService.get<string>('SMSIR_API_BASE') ||
       'https://api.sms.ir/v1/send/verify';
@@ -32,10 +39,10 @@ export class SmsService {
     return !!this.apiKey;
   }
 
-  // Whether a code can reach anyone at all. Outside production a code
-  // that cannot be sent is printed to the console instead.
+  // Whether a code can reach anyone at all. In development and on the demo
+  // a code that cannot be sent is printed to the log instead.
   get canSendOtp(): boolean {
-    return (!!this.apiKey && !!this.templateId) || !this.isProduction;
+    return (!!this.apiKey && !!this.templateId) || this.printsWhenUnsent;
   }
 
   async sendTemplate(
@@ -96,7 +103,7 @@ export class SmsService {
       'SMSIR_ACCOUNT_EXISTS_TEMPLATE_ID',
     );
     if (!this.apiKey || !templateId) {
-      if (!this.isProduction) {
+      if (this.printsWhenUnsent) {
         console.log(
           `[SMS skipped] ${mobile} already has an account - no SMSIR_ACCOUNT_EXISTS_TEMPLATE_ID set`,
         );
@@ -113,12 +120,12 @@ export class SmsService {
 
   // "Back in stock" texts need their own approved template, with one
   // parameter PRODUCT ("«#PRODUCT#» در ماراتون پارتز موجود شد").
-  // Outside production, without one, the SMS is printed instead.
+  // In development and on the demo, without one, the SMS is printed instead.
   get canSendRestock(): boolean {
     return (
       (!!this.apiKey &&
         !!this.configService.get<string>('SMSIR_RESTOCK_TEMPLATE_ID')) ||
-      !this.isProduction
+      this.printsWhenUnsent
     );
   }
 
@@ -130,7 +137,7 @@ export class SmsService {
     const product =
       productTitle.length > 40 ? `${productTitle.slice(0, 39)}…` : productTitle;
     if (!this.apiKey || !templateId) {
-      if (this.isProduction) return false;
+      if (!this.printsWhenUnsent) return false;
       console.log(`[SMS] ${mobile}: «${product}» is back in stock`);
       return true;
     }
@@ -145,7 +152,7 @@ export class SmsService {
 
   async sendOtp(mobile: string, code: string): Promise<void> {
     if (!this.apiKey || !this.templateId) {
-      if (this.isProduction) {
+      if (!this.printsWhenUnsent) {
         this.logger.error(
           'SMSIR_API_KEY/SMSIR_OTP_TEMPLATE_ID are not configured in production',
         );
@@ -181,7 +188,7 @@ export class SmsService {
         this.logger.error(
           `sms.ir send failed (HTTP ${response.status}): ${JSON.stringify(body)}`,
         );
-        if (this.isProduction) {
+        if (!this.printsWhenUnsent) {
           throw new ServiceUnavailableException(
             'SMS delivery failed, please try again shortly',
           );
@@ -193,7 +200,7 @@ export class SmsService {
         throw error;
       }
       this.logger.error(`sms.ir request threw: ${error}`);
-      if (this.isProduction) {
+      if (!this.printsWhenUnsent) {
         throw new ServiceUnavailableException(
           'SMS delivery failed, please try again shortly',
         );
