@@ -8,6 +8,7 @@ import {
   extraSecurityHeaders,
   httpsOnly,
 } from './common/security/http-security';
+import { CONFIRMATION_HEADER } from './common/security/admin-confirmation';
 import { CSRF_HEADER } from './common/security/csrf.guard';
 import { SecurityEventsService } from './audit/security-events.service';
 
@@ -101,6 +102,7 @@ export function configureApp(app: NestExpressApplication): void {
       'Authorization',
       'Idempotency-Key',
       CSRF_HEADER,
+      CONFIRMATION_HEADER,
     ],
     maxAge: 600,
   });

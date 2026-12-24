@@ -1,0 +1,844 @@
+#!/usr/bin/env bash
+# ============================================================================
+# maraton: installs, updates and runs the shop on one Ubuntu server.
+#
+#   sudo maraton update      the new version from git: backup, build, migrate, switch; goes back by itself
+#   sudo maraton go-live     from demo to a real shop
+#   sudo maraton help        every command
+#
+# On the server:
+#   /srv/maraton-parts/                  the git clone (this file is deploy/maraton in it)
+#   /srv/maraton-parts/releases/<time>/  one built folder per version; the last 3 are kept
+#   /srv/maraton-parts/current           -> the running one; moving this link is the whole deploy
+#   /etc/maraton-parts/                  backend.env (settings and secrets), backup.env
+#   /var/lib/maraton-parts/uploads/      pictures and files; no release touches them
+#   /var/backups/maraton-parts/          nightly backups
+#
+# The first time on a server set up before this command existed:
+#   cd /srv/maraton-parts && sudo -u maratonparts git pull --ff-only && sudo bash deploy/maraton update
+#
+# Secrets are asked for or made here, kept only in /etc/maraton-parts, and
+# never put on a command line, where `ps` would show them.
+# ============================================================================
+set -Eeuo pipefail
+
+REPO=/srv/maraton-parts
+RELEASES=$REPO/releases
+CURRENT=$REPO/current
+SELF=$REPO/deploy/maraton
+SCRIPTS=$REPO/deploy/scripts
+ETC=/etc/maraton-parts
+ENV_FILE=$ETC/backend.env
+BACKUP_ENV_FILE=$ETC/backup.env
+KEEP_DATA=$ETC/keep-data
+DATA=/var/lib/maraton-parts
+UNITS=/etc/systemd/system
+API=maraton-parts-api
+APP_USER=maratonparts
+KEEP_RELEASES=3
+
+# ---------------------------------------------------------------- output
+if [[ -t 1 ]]; then B=$'\e[1m' G=$'\e[32m' Y=$'\e[33m' R=$'\e[31m' N=$'\e[0m'; else B='' G='' Y='' R='' N=''; fi
+step() { printf '\n%s==> %s%s\n' "$B" "$*" "$N"; }
+ok() { printf '%s✓%s %s\n' "$G" "$N" "$*"; }
+warn() { printf '%s!%s %s\n' "$Y" "$N" "$*" >&2; }
+die() {
+  printf '%s✗ %s%s\n' "$R" "$*" "$N" >&2
+  exit 1
+}
+trap 'printf "%s✗ stopped at line %s: %s%s\n" "$R" "$LINENO" "$BASH_COMMAND" "$N" >&2' ERR
+
+confirm() { # question; yes only when typed
+  local answer=''
+  [[ -t 0 ]] || return 1
+  read -r -p "$1 [y/N] " answer
+  [[ $answer == [yY]* ]]
+}
+ask() { # variable, question
+  [[ -t 0 ]] || die "$2: needs a terminal to ask"
+  read -r -p "$2: " "${1?}"
+}
+ask_secret() {
+  [[ -t 0 ]] || die "$2: needs a terminal to ask"
+  read -r -s -p "$2: " "${1?}"
+  echo
+}
+
+# ---------------------------------------------------------------- basics
+need_root() { [[ $EUID -eq 0 ]] || die "run it with sudo: sudo maraton $*"; }
+need_install() { [[ -f $ENV_FILE ]] || die "$ENV_FILE is not there - first time: sudo bash $SELF install --domain <domain>"; }
+one_at_a_time() {
+  exec 9>/run/lock/maraton-cli.lock
+  flock -n 9 || die "another maraton command is still working"
+}
+
+setting() { node "$SCRIPTS/lib/envfile.js" get "$ENV_FILE" "$1"; }
+put_setting() { printf '%s' "$2" | node "$SCRIPTS/lib/envfile.js" set "$ENV_FILE" "$1"; }
+# shellcheck disable=SC2329  # run by apply_settings
+drop_setting() { node "$SCRIPTS/lib/envfile.js" unset "$ENV_FILE" "$1"; }
+db_name() { setting DB_DATABASE; }
+shop_host() { setting FRONTEND_URL | sed 's#.*://##; s#/.*##'; }
+
+home_of() { getent passwd "$1" | cut -d: -f6; }
+# A command as another user, in a folder. NODE_ENV is taken away: `npm ci`
+# leaves the build tools out when it says production.
+run_as() { # user, folder, command...
+  local user=$1 dir=$2
+  shift 2
+  (cd "$dir" && runuser -u "$user" -- env -u NODE_ENV DOTENV_CONFIG_QUIET=true HOME="$(home_of "$user")" "$@" 9>&-)
+}
+as_app() { run_as "$APP_USER" "$@"; }
+# The same with the API's settings loaded, for migrations and the like.
+with_env() { # folder, command...
+  local dir=$1
+  shift
+  # shellcheck disable=SC2016  # expanded by the inner bash
+  as_app "$dir" bash -c 'set -a; . "$1"; set +a; shift; exec "$@"' _ "$ENV_FILE" "$@"
+}
+git_repo() { run_as "$(stat -c %U "$REPO/.git")" "$REPO" git -c safe.directory="$REPO" "$@"; }
+
+# A server from before releases existed runs straight from the clone.
+running_release() { if [[ -L $CURRENT ]]; then readlink -f "$CURRENT"; else echo "$REPO"; fi; }
+revision() { cut -c1-7 "$1/REVISION" 2>/dev/null || echo '?'; }
+
+local_url() { echo "http://127.0.0.1:$(setting PORT | grep . || echo 3000)$1"; }
+answers() { # seconds
+  local url
+  url=$(local_url /health)
+  for _ in $(seq "$1"); do
+    curl -fsS --noproxy '*' -m 3 -o /dev/null "$url" 2>/dev/null && return 0
+    sleep 1
+  done
+  return 1
+}
+runs_from() { # the live process works in that folder, and is no leftover
+  local pid
+  pid=$(systemctl show -p MainPID --value "$API" 2>/dev/null || true)
+  [[ -n $pid && $pid != 0 && $(readlink -f "/proc/$pid/cwd") == "$1"/* ]]
+}
+last_lines() { journalctl -u "$API" -n 200 -o cat --no-pager 2>/dev/null | grep -v '"level":30' | tail -n 25 | cut -c1-400 >&2 || true; }
+restart_api() { # folder it must run from
+  systemctl restart "$API" || return 1
+  answers 60 || return 1
+  sleep 4 # one that dies right after starting is caught here, not by a customer
+  answers 5 && runs_from "${1:-$(running_release)}"
+}
+
+install_wrapper() {
+  # Not a link: a commit made on Windows may not carry the executable bit.
+  printf '#!/bin/sh\nexec bash %s "$@"\n' "$SELF" >/usr/local/bin/maraton.new
+  chmod 755 /usr/local/bin/maraton.new
+  mv -f /usr/local/bin/maraton.new /usr/local/bin/maraton
+}
+
+# ---------------------------------------------------------------- releases
+new_release() { # git ref -> sets REL to a built folder; touches nothing that runs
+  local commit free
+  commit=$(git_repo rev-parse --verify "$1^{commit}")
+  free=$(df -Pm "$REPO" | awk 'NR == 2 { print $4 }')
+  ((free > 1500)) || die "only ${free} MB free on the disk; a build needs about 1.5 GB"
+  REL=$RELEASES/$(date +%Y%m%d-%H%M%S)
+  step "building ${commit:0:7} in $REL"
+  install -d -o "$APP_USER" -g "$APP_USER" "$RELEASES" "$REL"
+  git_repo archive --format=tar "$commit" | tar -x -C "$REL" --no-same-owner
+  echo "$commit" >"$REL/REVISION"
+  chown -R "$APP_USER:$APP_USER" "$REL"
+  local part
+  for part in backend front admin; do
+    echo "    $part"
+    if ! { as_app "$REL/$part" npm ci --no-audit --no-fund --prefer-offline --loglevel=error &&
+      as_app "$REL/$part" npm run --silent build; } >"$REL/build.log" 2>&1; then
+      tail -n 40 "$REL/build.log" >&2
+      rm -rf "$REL"
+      die "$part did not build; the running site was not touched"
+    fi
+  done
+  # Only needed for building, and most of the size.
+  rm -rf "$REL/front/node_modules" "$REL/admin/node_modules" "$REL/build.log"
+  # Somebody with the shop open still asks for the old version's files.
+  local app
+  for app in front admin; do
+    local old
+    old=$(running_release)/$app/dist/assets
+    [[ -d $old ]] && find "$old" -type f -mtime -14 -exec cp -pn -t "$REL/$app/dist/assets" {} + 2>/dev/null || true
+  done
+  # Without this mark a folder is the remains of a build that was cut off.
+  touch "$REL/.built"
+  ok "built"
+}
+built_releases() { find "$RELEASES" -mindepth 2 -maxdepth 2 -name .built -printf '%h\n' | sort; }
+
+check_settings() { # a built release's own startup rules, on the settings file
+  local rel=$1
+  node "$SCRIPTS/lib/envfile.js" lint "$ENV_FILE" || return 1
+  [[ -f $rel/backend/dist/config/env.validation.js ]] || return 0
+  with_env "$rel/backend" node "$SCRIPTS/lib/check-env.js" "$rel/backend"
+}
+
+install_units() { # release
+  local unit changed=0
+  for unit in "$API.service" maraton-parts-backup.service maraton-parts-backup.timer; do
+    cmp -s "$1/deploy/systemd/$unit" "$UNITS/$unit" && continue
+    install -m 644 "$1/deploy/systemd/$unit" "$UNITS/$unit"
+    changed=1
+  done
+  ((changed == 0)) || systemctl daemon-reload
+}
+
+switch_to() { # release
+  ln -sfn "$1" "$CURRENT.new" && mv -T "$CURRENT.new" "$CURRENT"
+  install_units "$1"
+  restart_api "$1"
+}
+
+prune_releases() {
+  local keep
+  keep=$(running_release; built_releases | tail -n "$KEEP_RELEASES")
+  find "$RELEASES" -mindepth 1 -maxdepth 1 -type d | while read -r old; do
+    grep -qxF -- "$old" <<<"$keep" || rm -rf -- "$old"
+  done
+}
+
+migrate() {
+  step "database migrations"
+  with_env "$1/backend" npm run --silent migration:run | { grep -v "^query: " || true; }
+}
+
+cmd_update() {
+  need_root update
+  need_install
+  local ref='' pull=true with_backup=true
+  while (($#)); do
+    case $1 in
+    --ref) ref=${2:?--ref needs a tag or a commit} && shift ;;
+    --no-pull) pull=false ;;
+    --no-backup) with_backup=false ;;
+    *) die "unknown option: $1" ;;
+    esac
+    shift
+  done
+  if $pull; then
+    step "new code from git"
+    if [[ -n $ref ]]; then
+      git_repo fetch --tags --quiet origin
+    else
+      git_repo pull --ff-only || die "git could not move forward. Was a file changed on the server? sudo -u $(stat -c %U "$REPO/.git") git -C $REPO status"
+    fi
+    # This file may just have been replaced: carry on with the new one.
+    local again=(update --no-pull)
+    [[ -n $ref ]] && again+=(--ref "$ref")
+    $with_backup || again+=(--no-backup)
+    exec bash "$SELF" "${again[@]}"
+  fi
+  one_at_a_time
+  local old saved=''
+  old=$(running_release)
+  if [[ $old == "$REPO" && -f $UNITS/$API.service ]]; then
+    saved=$(mktemp)
+    cp -a "$UNITS/$API.service" "$saved"
+  fi
+
+  new_release "${ref:-HEAD}"
+  if ! check_settings "$REL"; then
+    rm -rf "$REL"
+    die "the new version would not start with these settings; nothing was changed. Fix them: sudo maraton env edit"
+  fi
+  if $with_backup; then
+    step "backup"
+    bash "$SCRIPTS/backup.sh" --label pre-deploy --db-only 9>&- ||
+      die "the backup failed, so nothing was changed. Fix it, or: sudo maraton update --no-backup"
+  fi
+  migrate "$REL"
+
+  step "switching to the new version"
+  if ! switch_to "$REL"; then
+    last_lines
+    if [[ -n $saved ]]; then
+      warn "the new version does not answer; going back"
+      rm -f "$CURRENT"
+      cp -a "$saved" "$UNITS/$API.service"
+      systemctl daemon-reload
+      restart_api "$REPO" || die "the old one does not answer either: sudo maraton logs api"
+    elif [[ $old != "$REPO" ]]; then
+      warn "the new version does not answer; going back to $(basename "$old")"
+      switch_to "$old" || die "the old one does not answer either: sudo maraton logs api"
+    else
+      die "the API does not answer: sudo maraton logs api"
+    fi
+    rm -rf "$REL"
+    die "the old version is running again. The reason is in the lines above. New migrations stay applied; the pre-deploy backup is from just before them"
+  fi
+  rm -f "$saved"
+  ok "the API answers"
+  if [[ -e /etc/nginx/sites-available/maraton-parts.conf ]]; then
+    step "nginx"
+    bash "$SCRIPTS/update-nginx.sh" || warn "nginx still has its old configuration, so visitors may see the old pages. When fixed: sudo maraton nginx"
+  fi
+  install_wrapper
+  prune_releases
+  step "done"
+  ok "running $(basename "$REL") ($(revision "$REL"))"
+}
+
+cmd_rollback() {
+  need_root rollback
+  need_install
+  one_at_a_time
+  local current previous
+  current=$(running_release)
+  [[ $current != "$REPO" ]] || die "there is no older version to go back to"
+  previous=$(built_releases | awk -v c="$current" '$0 < c' | tail -n 1)
+  [[ -n $previous ]] || die "there is no older version to go back to"
+  step "back to $(basename "$previous") ($(revision "$previous"))"
+  if ! switch_to "$previous"; then
+    last_lines
+    switch_to "$current" || true
+    die "the older version does not start; $(basename "$current") is running again"
+  fi
+  ok "running $(basename "$previous"). The database keeps the newer migrations"
+}
+
+# ---------------------------------------------------------------- settings
+# Every change goes through here: tried, and taken back when the API would
+# not start with it.
+apply_settings() { # function that changes the file
+  local rel kept
+  rel=$(running_release)
+  kept=$(mktemp "$ETC/.backend.env.XXXXXX")
+  cp -a "$ENV_FILE" "$kept"
+  if ! "$@"; then
+    mv -f "$kept" "$ENV_FILE"
+    return 1
+  fi
+  if cmp -s "$kept" "$ENV_FILE"; then
+    rm -f "$kept"
+    ok "nothing changed"
+    return 0
+  fi
+  chown root:"$APP_USER" "$ENV_FILE" && chmod 640 "$ENV_FILE"
+  if ! check_settings "$rel"; then
+    if [[ $1 == edit_settings ]]; then
+      install -m 600 "$ENV_FILE" "$ETC/backend.env.rejected"
+      warn "what you typed is in $ETC/backend.env.rejected"
+    fi
+    mv -f "$kept" "$ENV_FILE"
+    warn "the API would not start with that (reasons above); the old settings are back and nothing was restarted"
+    return 1
+  fi
+  if ! restart_api; then
+    last_lines
+    mv -f "$kept" "$ENV_FILE"
+    restart_api || die "the API does not answer with the old settings either: sudo maraton logs api"
+    warn "the API did not come up with that; the old settings are back"
+    return 1
+  fi
+  rm -f "$kept" "$ETC/backend.env.rejected"
+  ok "settings applied, the API is running with them"
+}
+# shellcheck disable=SC2329  # run by apply_settings
+edit_settings() { "${EDITOR:-nano}" "$ENV_FILE"; }
+
+cmd_env() {
+  need_root env
+  need_install
+  local what=${1:-check} key=${2:-}
+  case $what in
+  check)
+    check_settings "$(running_release)" || die "fix the lines above: sudo maraton env edit"
+    ok "the API accepts its settings"
+    ;;
+  edit)
+    one_at_a_time
+    apply_settings edit_settings || exit 1
+    ;;
+  get)
+    setting "${key:?usage: sudo maraton env get KEY}"
+    echo
+    ;;
+  set)
+    [[ -n $key ]] || die "usage: sudo maraton env set KEY   (the value is asked for)"
+    (($# == 2)) || die "give only the name; the value is asked for, so it does not stay in the shell's history"
+    one_at_a_time
+    local value
+    if [[ -t 0 ]]; then ask_secret value "$key (not shown while you type)"; else IFS= read -r value || true; fi
+    apply_settings put_setting "$key" "$value" || exit 1
+    ;;
+  unset)
+    one_at_a_time
+    apply_settings drop_setting "${key:?usage: sudo maraton env unset KEY}" || exit 1
+    ;;
+  *) die "usage: sudo maraton env check | edit | get KEY | set KEY | unset KEY" ;;
+  esac
+}
+
+# ---------------------------------------------------------------- admins
+admin_add() { # mobile
+  local mobile=${1:-} password='' repeated='' name=''
+  [[ -n $mobile ]] || ask mobile "the admin's mobile, e.g. 09123456789"
+  [[ $mobile =~ ^09[0-9]{9}$ ]] || die "a mobile looks like 09123456789"
+  [[ ! $mobile =~ ^0912000000[1-4]$ ]] || die "$mobile is one of the public demo accounts; use a real number"
+  ask name "their name"
+  ask_secret password "password (at least 10 characters, not shown)"
+  ask_secret repeated "the same password again"
+  [[ $password == "$repeated" ]] || die "the two passwords differ"
+  ((${#password} >= 10)) || die "at least 10 characters"
+  ALLOW_PRODUCTION_SEED=true ADMIN_MOBILE=$mobile ADMIN_PASSWORD=$password ADMIN_DISPLAY_NAME=${name:-مدیر فروشگاه} \
+    with_env "$(running_release)/backend" npm run --silent seed:admin
+}
+
+cmd_admin() {
+  need_root admin
+  need_install
+  case ${1:-list} in
+  list)
+    mysql --default-character-set=utf8mb4 -t "$(db_name)" -e "SELECT mobile, display_name AS name, createdAt AS since FROM users WHERE role = 'admin' AND deletedAt IS NULL ORDER BY id"
+    ;;
+  add) admin_add "${2:-}" ;;
+  reset-2fa) with_env "$(running_release)/backend" npm run --silent admin:reset-2fa -- "${2:?usage: sudo maraton admin reset-2fa 09123456789}" ;;
+  *) die "usage: sudo maraton admin list | add [mobile] | reset-2fa <mobile>" ;;
+  esac
+}
+
+# ---------------------------------------------------------------- from demo to shop
+demo_report() { with_env "$(running_release)/backend" npm run --silent demo:remove -- "$@"; }
+field() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s.trim().split("\n").pop());console.log(eval("r=>"+process.argv[1])(r))})' "$1"; }
+stop_demo_reset() {
+  systemctl disable --now maraton-parts-demo-reset.timer 2>/dev/null || true
+  echo "The products in this shop are real: reset-demo.sh refuses while this file is here." >"$KEEP_DATA"
+}
+
+cmd_clean_demo() {
+  need_root clean-demo
+  need_install
+  [[ ${MARATON_LOCKED:-} == 1 ]] || one_at_a_time
+  local yes=false everyone='' flags=(--yes)
+  while (($#)); do
+    case $1 in
+    --yes) yes=true ;;
+    --everyone) everyone=true ;;
+    --only-demo) everyone=false ;;
+    --zero-stock) flags+=(--zero-stock) ;;
+    *) die "unknown option: $1 (--everyone | --only-demo, --zero-stock, --yes)" ;;
+    esac
+    shift
+  done
+  grep -q '"demo:remove"' "$(running_release)/backend/package.json" || die "the running version does not have this yet: sudo maraton update"
+  stop_demo_reset
+
+  # Out of demo mode the other accounts are customers, and their orders sales.
+  if [[ $(setting DEMO_MODE) != true ]]; then
+    [[ $everyone != true ]] || die "this shop is open (DEMO_MODE is off): --everyone would delete real customers and orders"
+    everyone=false
+  fi
+
+  local report before
+  report=$(demo_report --json)
+  if [[ $(field 'r.admins.length' <<<"$report") == 0 ]]; then
+    step "a real admin first"
+    echo "The only admin is the public demo one (09120000001), which is about to go."
+    admin_add ''
+    report=$(demo_report --json)
+    [[ $(field 'r.admins.length' <<<"$report") != 0 ]] || die "still no admin; nothing was deleted"
+  fi
+  step "what is in the shop"
+  demo_report
+  before=$(field 'r.ownProducts + r.seededProducts' <<<"$report")
+
+  if [[ -z $everyone && $(field 'r.customers.length' <<<"$report") != 0 ]]; then
+    echo
+    echo "The accounts listed as \"other\" were not made by the demo. Before the shop opens they are"
+    echo "usually your own tests, and what they paid went through the test gateway."
+    if $yes; then die "say what to do with them: --everyone or --only-demo"; fi
+    if confirm "Delete them and ALL orders too?"; then everyone=true; fi
+  fi
+  [[ $everyone == true ]] && flags+=(--everyone)
+  if ! $yes; then
+    echo
+    echo "Products, categories, pictures, banners, articles and settings stay. A backup is made first."
+    [[ $(setting ZARINPAL_MODE) == production ]] || echo "Wallets are emptied for everybody: that money came from the test gateway."
+    confirm "Delete the demo's customers, orders, reviews, tickets and discount codes?" || die "nothing was deleted"
+  fi
+
+  step "backup"
+  bash "$SCRIPTS/backup.sh" --label pre-clean 9>&- || die "the backup failed; nothing was deleted"
+  step "cleaning"
+  systemctl stop "$API"
+  if ! demo_report "${flags[@]}"; then
+    systemctl start "$API"
+    die "it failed half way and was undone; nothing was deleted"
+  fi
+  restart_api || die "the API does not answer: sudo maraton logs api"
+  report=$(demo_report --json)
+  [[ $(field 'r.ownProducts + r.seededProducts' <<<"$report") == "$before" ]] || die "the number of products changed - restore the pre-clean backup: sudo maraton restore"
+  ok "all $before products are still there; the demo is gone"
+  if [[ ! " ${flags[*]} " == *' --zero-stock '* && $(field 'r.seededProducts' <<<"$report") != 0 ]]; then
+    warn "the stock of the first catalogue's $(field 'r.seededProducts' <<<"$report") products was invented by the demo unless somebody typed it in: check it in the panel before selling"
+  fi
+}
+
+# Joined with &&: `set -e` does not reach a function whose result is tested.
+# shellcheck disable=SC2329  # run by apply_settings
+live_settings() {
+  put_setting ZARINPAL_MODE production &&
+    put_setting ZARINPAL_MERCHANT_ID "$MERCHANT" &&
+    put_setting NODE_ENV production &&
+    drop_setting DEMO_MODE &&
+    { [[ $(setting ADMIN_TWO_FACTOR) != optional ]] || drop_setting ADMIN_TWO_FACTOR; } &&
+    { [[ -z $SMS_KEY ]] || put_setting SMSIR_API_KEY "$SMS_KEY"; } &&
+    { [[ -z $SMS_TEMPLATE ]] || put_setting SMSIR_OTP_TEMPLATE_ID "$SMS_TEMPLATE"; }
+}
+
+cmd_go_live() {
+  need_root go-live
+  need_install
+  one_at_a_time
+  local MERCHANT SMS_KEY='' SMS_TEMPLATE=''
+  [[ -L $CURRENT ]] || die "first: sudo maraton update"
+  step "1. payment and SMS"
+  MERCHANT=$(setting ZARINPAL_MERCHANT_ID)
+  if [[ ! $MERCHANT =~ ^[0-9a-fA-F-]{36}$ || $MERCHANT == 00000000-* ]]; then
+    ask_secret MERCHANT "Zarinpal merchant id (36 characters, from your Zarinpal panel; not shown)"
+    [[ $MERCHANT =~ ^[0-9a-fA-F-]{36}$ && $MERCHANT != 00000000-* ]] || die "that is not a merchant id; nothing was changed"
+  fi
+  [[ -n $(setting SMSIR_API_KEY) ]] || ask_secret SMS_KEY "sms.ir API key (not shown)"
+  [[ -n $(setting SMSIR_OTP_TEMPLATE_ID) ]] || ask SMS_TEMPLATE "sms.ir template id for sign-in codes"
+  [[ -n $SMS_KEY$(setting SMSIR_API_KEY) && -n $SMS_TEMPLATE$(setting SMSIR_OTP_TEMPLATE_ID) ]] ||
+    die "without SMS nobody can sign up; nothing was changed"
+  ok "present"
+
+  step "2. the demo's data"
+  # Before the switch: it tells sandbox money from real by the gateway's mode.
+  MARATON_LOCKED=1 cmd_clean_demo "$@"
+
+  step "3. real payments, demo mode off"
+  apply_settings live_settings || die "the shop is clean but still in demo mode; fix the reason above and run go-live again"
+
+  step "4. is everything ready?"
+  bash "$SCRIPTS/launch-check.sh" || warn "the lines with [FAIL] are left; afterwards: sudo maraton check"
+  echo
+  echo "Each admin scans a QR code with an authenticator app at the next sign-in."
+  echo "Then buy something small yourself and cancel it in the panel: only that proves payment, SMS and refund."
+}
+
+# ---------------------------------------------------------------- domain
+get_certificate() { # shop, panel, e-mail
+  local shop=$1 panel=$2 email=${3:-} live=/etc/letsencrypt/live/$1/fullchain.pem name
+  if [[ -f $live ]] && openssl x509 -in "$live" -noout -checkhost "$shop" | grep -q 'does match' &&
+    openssl x509 -in "$live" -noout -checkhost "$panel" | grep -q 'does match'; then
+    ok "the certificate is already there"
+    return
+  fi
+  local names=(-d "$shop" -d "$panel") who=(--register-unsafely-without-email)
+  for name in "$shop" "$panel"; do
+    getent ahostsv4 "$name" >/dev/null || die "$name has no DNS record yet: add an A record to this server's address, wait a few minutes and run it again"
+  done
+  if getent ahostsv4 "www.$shop" >/dev/null; then names+=(-d "www.$shop"); fi
+  if [[ -n $email ]]; then who=(--email "$email"); fi
+  certbot certonly --nginx "${names[@]}" --cert-name "$shop" "${who[@]}" --agree-tos --non-interactive --expand
+  ok "certificate for ${names[*]}"
+}
+
+domain_settings() {
+  put_setting FRONTEND_URL "https://$SHOP" &&
+    put_setting BACKEND_URL "https://$SHOP/api" &&
+    put_setting CORS_ORIGIN "https://$SHOP,https://$PANEL"
+}
+
+cmd_domain() {
+  need_root domain
+  need_install
+  local SHOP=${1:-} PANEL=${2:-} old column
+  [[ $SHOP =~ ^[a-z0-9.-]+\.[a-z]{2,}$ ]] || die "usage: sudo maraton domain example.ir   (the panel becomes admin.example.ir)"
+  PANEL=${PANEL:-admin.$SHOP}
+  # The panel finds the shop's address by taking "admin." off its own.
+  [[ $PANEL == "admin.$SHOP" ]] || die "the panel's address has to be admin.$SHOP"
+  one_at_a_time
+  old=$(setting BACKEND_URL)
+  old=${old%/}
+  step "certificate for $SHOP and $PANEL"
+  get_certificate "$SHOP" "$PANEL"
+  step "backup"
+  bash "$SCRIPTS/backup.sh" --label pre-domain --db-only 9>&-
+  step "settings"
+  apply_settings domain_settings || die "nothing was moved"
+  # Pictures and files are stored with their full address.
+  if [[ -n $old && $old != "https://$SHOP/api" ]]; then
+    [[ $old =~ ^https?://[A-Za-z0-9.:-]+(/[A-Za-z0-9._/-]*)?$ ]] || die "BACKEND_URL was '$old', which is not an address"
+    step "addresses of pictures and files"
+    for column in product_images.url product_images.sizes products.video_url banners.image_url articles.url brands.logo_url; do
+      mysql --default-character-set=utf8mb4 "$(db_name)" -e "UPDATE \`${column%.*}\` SET \`${column#*.}\` = REPLACE(\`${column#*.}\`, '$old/uploads/', 'https://$SHOP/api/uploads/') WHERE \`${column#*.}\` LIKE '%$old/uploads/%'"
+    done
+    restart_api || die "the API does not answer: sudo maraton logs api"
+  fi
+  step "nginx"
+  bash "$SCRIPTS/update-nginx.sh"
+  ok "https://$SHOP is the shop now, https://$PANEL the panel"
+  warn "tell Zarinpal, eNamad and Search Console about the new address"
+}
+
+# ---------------------------------------------------------------- every day
+cmd_status() {
+  need_root status
+  need_install
+  local rel unit newest
+  rel=$(running_release)
+  printf '%s%s%s  version %s (%s)%s\n' "$B" "$(shop_host)" "$N" "$(basename "$rel")" "$(revision "$rel")" \
+    "$([[ $(setting DEMO_MODE) != true ]] || echo "  ${Y}DEMO MODE${N}")"
+  for unit in "$API" nginx mysql; do printf '  %-12s %s\n' "${unit#maraton-parts-}" "$(systemctl is-active "$unit" 2>/dev/null || true)"; done
+  printf '  %-12s %s\n' "answers" "$(answers 3 && echo yes || echo 'NO - sudo maraton logs api')"
+  printf '  %-12s %s\n' "from outside" "$(curl -s -m 8 -o /dev/null -w '%{http_code}' "$(setting FRONTEND_URL)" || true)"
+  printf '  %-12s %s\n' "disk" "$(df -h "$REPO" | awk 'NR == 2 { print $4 " free of " $2 }'), pictures $(du -sh "$DATA" 2>/dev/null | cut -f1)"
+  newest=$(find "$(backup_dir)" -maxdepth 1 -name '*-db-*.sql.gz' -printf '%T@ %TY-%Tm-%Td %TH:%TM  %f\n' 2>/dev/null | sort -n | tail -n 1 | cut -d' ' -f2-)
+  printf '  %-12s %s\n' "last backup" "${newest:-NONE - sudo maraton backup}"
+  printf '  %-12s %s\n' "certificate" "$(certificate_end)"
+  if systemctl is-enabled --quiet maraton-parts-demo-reset.timer 2>/dev/null; then
+    warn "the nightly demo reset is ON: every change made in the panel is deleted at 04:00. Turn it off: sudo maraton keep-data"
+  fi
+}
+certificate_end() {
+  local file
+  file=$(sed -nE 's/^\s*ssl_certificate\s+([^;]+);.*/\1/p' /etc/nginx/sites-available/maraton-parts.conf 2>/dev/null | head -n 1)
+  if [[ -f $file ]]; then openssl x509 -enddate -noout -in "$file" | sed 's/.*=/until /'; else echo none; fi
+}
+
+cmd_restart() {
+  need_root restart
+  restart_api || {
+    last_lines
+    die "the API does not answer"
+  }
+  ok "the API is running"
+}
+
+cmd_logs() {
+  need_root logs
+  case ${1:-api} in
+  api) journalctl -u "$API" -o cat -n "${2:-100}" -f ;;
+  errors) journalctl -u "$API" -o cat --since "${2:--1d}" --no-pager | grep -E '"level":(50|60)|ERROR|Error:' | cut -c1-600 || echo "no errors since ${2:--1d}" ;;
+  nginx) tail -n "${2:-50}" -f /var/log/nginx/error.log ;;
+  backup) journalctl -u maraton-parts-backup -n "${2:-50}" --no-pager ;;
+  *) die "usage: sudo maraton logs api | errors [-1d] | nginx | backup" ;;
+  esac
+}
+
+cmd_otp() {
+  need_root otp
+  if [[ ${1:-} == -f ]]; then
+    echo "waiting for codes (Ctrl+C to stop)"
+    journalctl -u "$API" -o cat -n 0 -f | grep --line-buffered -F '[OTP'
+    return
+  fi
+  journalctl -u "$API" -o cat --since -2h --no-pager 2>/dev/null | { grep -F '[OTP' || true; } | { grep -F -- "${1:-}" || true; } | tail -n 10 | grep . ||
+    echo "no codes in the last 2 hours${1:+ for $1}. They are only written here in demo mode; a real shop sends them by SMS"
+}
+
+backup_dir() {
+  local dir=''
+  # shellcheck source=/dev/null
+  [[ -r $BACKUP_ENV_FILE ]] && dir=$(. "$BACKUP_ENV_FILE" && echo "${BACKUP_DIR:-}")
+  echo "${dir:-/var/backups/maraton-parts}"
+}
+cmd_backups() {
+  need_root backups
+  find "$(backup_dir)" -maxdepth 1 -name '*-db-*.sql.gz' -printf '%TY-%Tm-%Td %TH:%TM  %8s  %f\n' 2>/dev/null | sort -r | head -n "${1:-20}"
+}
+cmd_restore() {
+  need_root restore
+  need_install
+  local file=${1:-} dir images
+  dir=$(backup_dir)
+  if [[ -z $file ]]; then
+    cmd_backups
+    die "which one? sudo maraton restore <name>              (database only)
+                sudo maraton restore <name> --images     (the pictures of that moment too)"
+  fi
+  shift
+  [[ -f $file ]] || file=$dir/$file
+  [[ -f $file ]] || die "no such backup: $file"
+  one_at_a_time
+  if [[ ${1:-} == --images ]]; then
+    images=${file/-db-/-uploads-}
+    images=${images%.sql.gz}.tar.gz
+    [[ -f $images ]] || die "that backup has no pictures: $(basename "$images") is not there"
+    bash "$SCRIPTS/restore.sh" "$file" --uploads "$images" "${@:2}" 9>&-
+  else
+    bash "$SCRIPTS/restore.sh" "$file" "$@" 9>&-
+  fi
+}
+
+# ---------------------------------------------------------------- a new server
+cmd_install() {
+  need_root install
+  local SHOP='' EMAIL='' catalog=true firewall=true packages=true
+  while (($#)); do
+    case $1 in
+    --domain) SHOP=${2:?} && shift ;;
+    --email) EMAIL=${2:?} && shift ;;
+    --empty) catalog=false ;;
+    --no-firewall) firewall=false ;;
+    --no-packages) packages=false ;;
+    *) die "unknown option: $1" ;;
+    esac
+    shift
+  done
+  [[ $(readlink -f "${BASH_SOURCE[0]}") == "$SELF" && -d $REPO/.git ]] || die "clone the project into $REPO first, then: sudo bash $SELF install --domain example.ir"
+  [[ ! -L $CURRENT ]] || die "already installed; a new version is: sudo maraton update"
+  if [[ -f $UNITS/$API.service ]]; then die "this server already runs the shop. Bring it to this layout with: sudo bash $SELF update"; fi
+  [[ -n $SHOP ]] || ask SHOP "the shop's domain, e.g. example.ir (the panel becomes admin.<domain>)"
+  [[ $SHOP =~ ^[a-z0-9.-]+\.[a-z]{2,}$ ]] || die "'$SHOP' is not a domain"
+  local PANEL=admin.$SHOP
+  one_at_a_time
+
+  if $packages; then
+    step "packages"
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq nginx mysql-server git curl certbot python3-certbot-nginx openssl ufw >/dev/null
+    local major
+    major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
+    if ((major < 22)); then
+      curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null
+      apt-get install -y -qq nodejs >/dev/null
+    fi
+  fi
+  ok "node $(node -v)"
+
+  step "user and folders"
+  id "$APP_USER" >/dev/null 2>&1 || useradd --system --create-home --shell /usr/sbin/nologin "$APP_USER"
+  install -d -o "$APP_USER" -g "$APP_USER" "$DATA" "$DATA/uploads" "$RELEASES"
+  install -d "$ETC"
+  chown "$APP_USER:$APP_USER" "$REPO"
+
+  step "database and settings"
+  if [[ ! -f $ENV_FILE ]]; then
+    install -o root -g "$APP_USER" -m 640 "$REPO/deploy/env/backend.env.example" "$ENV_FILE"
+    put_setting DB_PASSWORD "$(openssl rand -hex 24)"
+    put_setting JWT_SECRET_KEY "$(openssl rand -hex 32)"
+    put_setting OTP_HASH_SECRET "$(openssl rand -hex 32)"
+    domain_settings
+  fi
+  [[ -f $BACKUP_ENV_FILE ]] || install -m 600 "$REPO/deploy/env/backup.env.example" "$BACKUP_ENV_FILE"
+  local db user
+  db=$(setting DB_DATABASE)
+  user=$(setting DB_USERNAME)
+  [[ $db =~ ^[a-z0-9_]+$ && $user =~ ^[a-z0-9_]+$ ]] || die "DB_DATABASE and DB_USERNAME are lower-case letters, digits and _"
+  # On stdin, so the password is not on a command line. Rights on this one
+  # database only, and only what the API and its migrations need.
+  mysql <<SQL
+CREATE DATABASE IF NOT EXISTS \`$db\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER IF NOT EXISTS '$user'@'localhost' IDENTIFIED BY '$(setting DB_PASSWORD)';
+ALTER USER '$user'@'localhost' IDENTIFIED BY '$(setting DB_PASSWORD)';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, DROP, REFERENCES,
+  CREATE TEMPORARY TABLES, LOCK TABLES, TRIGGER, SHOW VIEW, EVENT ON \`$db\`.* TO '$user'@'localhost';
+SQL
+  ok "$ENV_FILE, with new secrets"
+
+  if $firewall; then
+    step "firewall: only SSH and the web"
+    local port
+    port=$(sshd -T 2>/dev/null | awk '/^port /{ p = $2 } END { print p }' || true)
+    ufw allow "${port:-22}/tcp" >/dev/null # first, so switching it on cannot lock you out
+    ufw allow 80/tcp >/dev/null
+    ufw allow 443/tcp >/dev/null
+    ufw --force enable >/dev/null
+    ok "open: ${port:-22}, 80, 443"
+  fi
+
+  step "certificate"
+  get_certificate "$SHOP" "$PANEL" "$EMAIL"
+  new_release HEAD
+  check_settings "$REL" || die "the settings are not complete: $ENV_FILE"
+  migrate "$REL"
+  ln -sfn "$REL" "$CURRENT"
+  if $catalog && [[ $(mysql -N -B "$db" -e 'SELECT COUNT(*) FROM products') == 0 ]]; then
+    step "the first catalogue"
+    with_env "$REL/backend" npm run --silent seed:catalog
+  fi
+  if [[ $(mysql -N -B "$db" -e "SELECT COUNT(*) FROM users WHERE role = 'admin'") == 0 ]]; then
+    step "the first admin"
+    admin_add ''
+  fi
+  # Nobody's demo: the products in here are the shop's.
+  echo "Set by maraton install: reset-demo.sh refuses while this file is here." >"$KEEP_DATA"
+  step "start"
+  switch_to "$REL" || {
+    last_lines
+    die "the API does not answer"
+  }
+  systemctl enable "$API" >/dev/null 2>&1
+  systemctl enable --now maraton-parts-backup.timer >/dev/null 2>&1
+  rm -f /etc/nginx/sites-enabled/default
+  bash "$SCRIPTS/update-nginx.sh"
+  install_wrapper
+  step "https://$SHOP is up, the panel is https://$PANEL"
+  echo "Payments go to Zarinpal's test gateway and sign-in codes to the log (sudo maraton otp)"
+  echo "until you open the shop: sudo maraton go-live"
+}
+
+# ----------------------------------------------------------------
+cmd_help() {
+  cat <<TXT
+${B}maraton${N}: the shop on this server (all with sudo)
+
+  ${B}new version${N}
+    update [--ref <tag/commit>]   git pull, build, backup, migrate, switch, nginx; goes back by itself
+                                  when the new version does not answer
+    rollback                      the version before this one
+
+  ${B}every day${N}
+    status                        what runs, disk, last backup, certificate
+    otp [mobile] | otp -f         sign-in codes (demo mode only) | wait for new ones
+    logs api | errors [-1d] | nginx | backup
+    restart
+
+  ${B}data${N}
+    backup | backups              make one now | list them
+    restore <name> [--images]     put one back (keeps a copy of now first)
+    db                            the database's own prompt
+    admin list | add | reset-2fa <mobile>
+
+  ${B}opening the shop${N}
+    keep-data                     never let the nightly demo reset touch this shop
+    clean-demo                    delete the demo's customers, orders and reviews; the products stay
+    go-live                       clean-demo + real payment and SMS + demo mode off + a check
+    check                         is everything ready for real customers?
+
+  ${B}settings${N}
+    env check | edit | get KEY | set KEY | unset KEY     tried first; taken back if the API would not start
+    domain example.ir             move to another domain
+    nginx                         write the nginx configuration again
+
+  ${B}a new server${N}
+    git clone <repository> $REPO && sudo bash $SELF install --domain example.ir
+TXT
+}
+
+main() {
+  local command=${1:-help}
+  shift || true
+  case $command in
+  update | deploy) cmd_update "$@" ;;
+  rollback) cmd_rollback ;;
+  status) cmd_status ;;
+  restart) cmd_restart ;;
+  logs) cmd_logs "$@" ;;
+  otp) cmd_otp "$@" ;;
+  backup) need_root backup && bash "$SCRIPTS/backup.sh" --label manual ;;
+  backups) cmd_backups "$@" ;;
+  restore) cmd_restore "$@" ;;
+  db) need_root db && need_install && mysql --default-character-set=utf8mb4 "$(db_name)" ;;
+  admin) cmd_admin "$@" ;;
+  keep-data) need_root keep-data && need_install && stop_demo_reset && ok "the nightly demo reset is off for good" ;;
+  clean-demo) cmd_clean_demo "$@" ;;
+  go-live) cmd_go_live "$@" ;;
+  check) need_root check && { bash "$SCRIPTS/launch-check.sh" || exit 1; } ;;
+  env) cmd_env "$@" ;;
+  domain) cmd_domain "$@" ;;
+  nginx) need_root nginx && need_install && bash "$SCRIPTS/update-nginx.sh" ;;
+  install) cmd_install "$@" ;;
+  help | -h | --help) cmd_help ;;
+  *) die "unknown command: $command (maraton help)" ;;
+  esac
+}
+main "$@"
+exit

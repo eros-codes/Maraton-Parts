@@ -185,10 +185,15 @@ export class AuthService {
     const accessToken = this.jwtService.sign(payload);
 
     const rawRefreshToken = randomBytes(64).toString('hex');
-    const days = Number(
-      this.configService.get('REFRESH_TOKEN_EXPIRATION_DAYS') ?? 30,
-    );
-    const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+    // A customer may stay signed in for a month. The panel closes after a day
+    // without use, so a laptop somebody else gets hold of is not an open door.
+    const hours =
+      user.role === userRoleEnum.AdminUser
+        ? Number(this.configService.get('ADMIN_SESSION_HOURS')) || 24
+        : Number(
+            this.configService.get('REFRESH_TOKEN_EXPIRATION_DAYS') ?? 30,
+          ) * 24;
+    const expiresAt = new Date(Date.now() + hours * 60 * 60 * 1000);
 
     const repository = options.manager
       ? options.manager.getRepository(RefreshToken)
@@ -336,15 +341,27 @@ export class AuthService {
     const minutes = Number(
       this.configService.get('OTP_EXPIRATION_MINUTES') ?? 5,
     );
+    const codeHash = options.usable
+      ? this.hashOtp(code)
+      : randomBytes(32).toString('hex');
+    if (existing) {
+      // Several requests at once all read the same row and all found the
+      // cooldown over; each then sent an SMS and counted as one. The first to
+      // replace the old code goes on, the others are told to wait.
+      const claimed = await this.otpRepository.update(
+        { id: existing.id, codeHash: existing.codeHash },
+        { codeHash, lastSentAt: now },
+      );
+      if (!claimed.affected)
+        throw this.otpCooldown(OTP_RESEND_COOLDOWN_SECONDS);
+    }
     try {
       await this.otpRepository.save(
         this.otpRepository.create({
           ...(existing ?? {}),
           mobile,
           purpose,
-          codeHash: options.usable
-            ? this.hashOtp(code)
-            : randomBytes(32).toString('hex'),
+          codeHash,
           displayName: options.usable ? (options.displayName ?? null) : null,
           hashedPassword: options.usable
             ? (options.hashedPassword ?? null)
@@ -444,6 +461,7 @@ export class AuthService {
     await this.refreshTokenRepository.delete({ user: { id: user.id } });
     // Proving the number by SMS is the way out of a sign-in lock.
     await this.lockouts.clear(dto.mobile);
+    await this.userService.announcePasswordChange(user);
   }
 
   // Changing a password while signed in: the current one has to be
@@ -470,6 +488,7 @@ export class AuthService {
       await bcrypt.hash(newPassword, 10),
     );
     await this.refreshTokenRepository.delete({ user: { id: userId } });
+    await this.userService.announcePasswordChange(user, { userId });
   }
 
   async verifyOtp(verifyOtpDto: VerifyOtpDto) {

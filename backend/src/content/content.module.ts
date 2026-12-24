@@ -24,6 +24,6 @@ import { ProductImageProcessor } from '../products/images/product-image-processo
     SiteSettingsService,
     ProductImageProcessor,
   ],
-  exports: [SiteSettingsService],
+  exports: [BannersService, ArticlesService, SiteSettingsService],
 })
 export class ContentModule {}

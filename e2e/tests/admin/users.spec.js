@@ -12,12 +12,28 @@ async function findUser(page, mobile) {
   return row;
 }
 
+// The dialog that asks who is at the keyboard before a sensitive action.
+async function confirmIdentity(page, password = PASSWORD) {
+  const dialog = page.locator('.modal', { hasText: 'تأیید هویت' });
+  await dialog.locator('input[type=password]').fill(password);
+  await dialog.getByRole('button', { name: 'تأیید و ادامه' }).click();
+  return dialog;
+}
+async function confirmation(token) {
+  const { data } = await api('POST', '/auth/confirm', { token, body: { password: PASSWORD } });
+  return { 'X-Confirmation': data.confirmationToken };
+}
+
 test("an admin cannot change their own role, in the panel or the API", async ({ page }) => {
   const { admin } = tokensFor();
   const row = await findUser(page, ACCOUNTS.admin);
   await expect(row.getByRole('button', { name: 'سلب دسترسی مدیر' })).toBeDisabled();
 
-  const refused = await api('PATCH', `/users/${userIdOf(admin)}/role`, { token: admin, body: { role: 'user' } });
+  const refused = await api('PATCH', `/users/${userIdOf(admin)}/role`, {
+    token: admin,
+    headers: await confirmation(admin),
+    body: { role: 'user' },
+  });
   expect(refused.status).toBe(403);
   expect(refused.json.code).toBe('CANNOT_CHANGE_OWN_ROLE');
 });
@@ -27,6 +43,18 @@ test('making someone an admin asks first', async ({ page }) => {
   await row.getByRole('button', { name: 'مدیر کردن' }).click();
   await expect(page.locator('.modal', { hasText: 'دادن دسترسی مدیر' })).toBeVisible();
   await page.locator('.modal').getByRole('button', { name: 'انصراف' }).click();
+  const user = items((await api('GET', `/users?search=${ACCOUNTS.outsider}`, { token: tokensFor().admin })).data)[0];
+  expect(user.role).toBe('user');
+});
+
+test('making an admin needs the password, and closing the question does nothing', async ({ page }) => {
+  const row = await findUser(page, ACCOUNTS.outsider);
+  await row.getByRole('button', { name: 'مدیر کردن' }).click();
+  await page.locator('.modal').getByRole('button', { name: 'مدیر شود' }).click();
+  const dialog = page.locator('.modal', { hasText: 'تأیید هویت' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'بستن' }).click();
+  await expect(page.locator('.toast').last()).toContainText('هویت شما تأیید نشد');
   const user = items((await api('GET', `/users?search=${ACCOUNTS.outsider}`, { token: tokensFor().admin })).data)[0];
   expect(user.role).toBe('user');
 });
@@ -45,6 +73,13 @@ test('a wallet: charged and withdrawn with a reason, asked first, and every move
   await amount.fill('۵۰۰۰۰');
   await note.fill('هدیه‌ی جشنواره');
   await modal.getByRole('button', { name: 'شارژ کیف پول' }).click();
+  // Money is a sensitive action: the panel asks who is there, says so when
+  // the password is wrong, and goes on by itself when it is right.
+  const identity = await confirmIdentity(page, 'WrongPassword1');
+  await expect(identity.locator('.field-error')).toContainText('درست نیست');
+  expect(await walletBalance(admin, customerId)).toBe(start);
+  await confirmIdentity(page);
+  await expect(identity).toHaveCount(0);
   // The panel clears the form once the server has answered. Waiting only
   // for the server let the next amount be typed before that, and then
   // wiped - on a slow machine the test raced its own page.
@@ -97,6 +132,8 @@ test('a customer cannot withdraw from their own wallet', async () => {
 
 test('staff can create an account: errors under their fields, a taken number named, and logged', async ({ page }) => {
   const { admin } = tokensFor();
+  // The demo's own password is too well known for a new account.
+  const password = 'Telefoni4Order';
   await page.goto('/users');
   await page.getByRole('button', { name: 'کاربر جدید' }).click();
   const modal = page.locator('.modal', { hasText: 'ساخت حساب' });
@@ -109,6 +146,10 @@ test('staff can create an account: errors under their fields, a taken number nam
 
   await modal.locator('input[name=password]').fill(PASSWORD);
   await modal.getByRole('button', { name: 'ساخت حساب' }).click();
+  await expect(modal.locator('.field-error')).toContainText('رایج');
+
+  await modal.locator('input[name=password]').fill(password);
+  await modal.getByRole('button', { name: 'ساخت حساب' }).click();
   await expect(page.locator('.toast').last()).toContainText('قبلاً حساب ساخته شده');
 
   const mobile = `0919${String(Date.now()).slice(-7)}`;
@@ -120,7 +161,7 @@ test('staff can create an account: errors under their fields, a taken number nam
   const made = items((await api('GET', `/users?search=${mobile}`, { token: admin })).data);
   expect(made).toHaveLength(1);
   expect(made[0].role).toBe('user');
-  expect((await api('POST', '/auth/login', { body: { mobile, password: PASSWORD } })).status).toBe(200);
+  expect((await api('POST', '/auth/login', { body: { mobile, password } })).status).toBe(200);
   const log = items((await api('GET', '/audit-logs?limit=10', { token: admin })).data);
   expect(log.some((entry) => entry.action === 'user.created' && Number(entry.entity_id ?? entry.entityId) === made[0].id)).toBe(true);
 });

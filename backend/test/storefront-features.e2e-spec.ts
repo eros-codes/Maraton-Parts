@@ -335,7 +335,7 @@ describe('Storefront features (e2e)', () => {
       expect(res.status).toBe(200);
       expect(res.headers['content-type']).toContain('application/xml');
       expect(res.text).toContain(
-        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"',
       );
       // Cached for an hour: a product made just now may be in a later one,
       // so this asserts on one made before this request only if listed.

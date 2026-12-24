@@ -1,3 +1,4 @@
+import { useLocation } from 'react-router-dom';
 import { Breadcrumb } from '../../components/ui/Primitives';
 import { useCatalog } from '../../context/CatalogContext';
 import { usePageTitle } from '../../lib/usePageTitle';
@@ -7,7 +8,12 @@ import { usePageTitle } from '../../lib/usePageTitle';
 // them (GET /shop/info), and business details the shop has not filled in
 // are left out instead of being made up.
 export default function InfoPage({ title, intro, seoKey, children }) {
-  usePageTitle(title, { seoKey, description: intro });
+  const { pathname } = useLocation();
+  usePageTitle(title, {
+    seoKey,
+    description: intro,
+    canonical: pathname.replace(/\/+$/, ''),
+  });
   return (
     <div className="container page">
       <Breadcrumb items={[{ label: title }]} />

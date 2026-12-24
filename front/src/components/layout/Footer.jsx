@@ -77,7 +77,7 @@ export default function Footer() {
           </div>
 
           <div>
-            <h4>خرید از ماراتون پارتز</h4>
+            <h2 className="footer-title">خرید از ماراتون پارتز</h2>
             <Link to="/products">همه کالاها</Link>
             <Link to="/products?onSale=true">پیشنهادهای ویژه</Link>
             <Link to="/products?sortBy=best_selling">پرفروش‌ترین‌ها</Link>
@@ -85,7 +85,7 @@ export default function Footer() {
           </div>
 
           <div>
-            <h4>خدمات مشتریان</h4>
+            <h2 className="footer-title">خدمات مشتریان</h2>
             <Link to="/account/orders">پیگیری سفارش</Link>
             <Link to="/account/returns">مرجوعی‌های من</Link>
             <Link to="/account/tickets/new">ثبت تیکت پشتیبانی</Link>
@@ -95,7 +95,7 @@ export default function Footer() {
 
           {articles.length ? (
             <div>
-              <h4>مقالات</h4>
+              <h2 className="footer-title">مقالات</h2>
               {articles.map((article) => (
                 <a key={article.key} href={article.url} target="_blank" rel="noopener noreferrer">
                   {article.title}
@@ -105,7 +105,7 @@ export default function Footer() {
           ) : null}
 
           <div>
-            <h4>راهنما</h4>
+            <h2 className="footer-title">راهنما</h2>
             <Link to="/return-policy">شرایط مرجوعی</Link>
             <Link to="/terms">قوانین و مقررات</Link>
             <Link to="/privacy">حریم خصوصی</Link>

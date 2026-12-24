@@ -1,18 +1,7 @@
-import {
-  IsNotEmpty,
-  IsString,
-  Matches,
-  MaxLength,
-  MinLength,
-} from 'class-validator';
+import { IsNotEmpty, IsString, Matches, MaxLength } from 'class-validator';
 import { NormalizeDigits } from '../../common/validation/normalize';
+import { IsNewPassword } from '../../common/validation/password';
 import { PASSWORD_MAX_LENGTH } from '../../common/constants/limits';
-
-// Same rule as registration: anything weaker here would be a way around
-// the password policy.
-const PASSWORD_PATTERN = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).+$/;
-const PASSWORD_MESSAGE =
-  'Password must contain at least one uppercase letter, one lowercase letter and one digit';
 
 export class ForgotPasswordDto {
   @NormalizeDigits()
@@ -34,12 +23,7 @@ export class ResetPasswordDto {
   @Matches(/^\d{6}$/, { message: 'The verification code is 6 digits' })
   code!: string;
 
-  @IsString()
-  @MinLength(8, { message: 'Password must be at least 8 characters' })
-  @MaxLength(PASSWORD_MAX_LENGTH, {
-    message: `Password must be at most ${PASSWORD_MAX_LENGTH} characters`,
-  })
-  @Matches(PASSWORD_PATTERN, { message: PASSWORD_MESSAGE })
+  @IsNewPassword()
   password!: string;
 }
 
@@ -49,12 +33,7 @@ export class ChangePasswordDto {
   @MaxLength(PASSWORD_MAX_LENGTH)
   currentPassword!: string;
 
-  @IsString()
-  @MinLength(8, { message: 'Password must be at least 8 characters' })
-  @MaxLength(PASSWORD_MAX_LENGTH, {
-    message: `Password must be at most ${PASSWORD_MAX_LENGTH} characters`,
-  })
-  @Matches(PASSWORD_PATTERN, { message: PASSWORD_MESSAGE })
+  @IsNewPassword()
   newPassword!: string;
 }
 

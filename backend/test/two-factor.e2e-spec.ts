@@ -3,7 +3,7 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { assertDisposableTestDatabase } from './assert-test-database';
-import { bootApp, PASSWORD } from './shop-helpers';
+import { bootApp, confirmationFor, PASSWORD } from './shop-helpers';
 import { User } from '../src/users/entities/user.entity';
 import userRoleEnum from '../src/users/enums/userRoleEnum';
 import { currentStep, totpAt } from '../src/auth/two-factor/totp';
@@ -48,7 +48,8 @@ describe('Admin two-step sign-in (e2e)', () => {
 
     const setup = await api()
       .post('/auth/2fa/setup')
-      .set('Authorization', `Bearer ${token}`);
+      .set('Authorization', `Bearer ${token}`)
+      .set(await confirmationFor(app, token));
     expect(setup.status).toBe(201);
     const secret = setup.body.data.secret as string;
     expect(setup.body.data.otpauthUrl).toContain(`secret=${secret}`);
@@ -181,15 +182,27 @@ describe('Admin two-step sign-in (e2e)', () => {
     const locked = await withTwoFactor();
     const helper = await withTwoFactor();
 
+    const confirmed = await confirmationFor(app, helper.token, {
+      code: totpAt(helper.secret, helper.usedStep + 1),
+    });
     const own = await api()
       .delete(`/auth/2fa/users/${helper.id}`)
+      .set(confirmed)
       .set('Authorization', `Bearer ${helper.token}`);
     expect(own.status).toBe(403);
 
+    // Tokens are dated to the second.
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
     const reset = await api()
       .delete(`/auth/2fa/users/${locked.id}`)
+      .set(confirmed)
       .set('Authorization', `Bearer ${helper.token}`);
     expect(reset.status).toBe(200);
+    // Whoever holds the lost phone is out of the panel too.
+    const lost = await api()
+      .get('/users')
+      .set('Authorization', `Bearer ${locked.token}`);
+    expect(lost.status).toBe(401);
     expect((await login(locked.mobile)).body.data.accessToken).toBeTruthy();
 
     const [event] = await dataSource.query(

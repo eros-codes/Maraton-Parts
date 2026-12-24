@@ -13,6 +13,7 @@ import {
   SkeletonCard,
 } from '../components/ui/Primitives';
 import { digitsOnly, formatToman } from '../lib/format';
+import { peekPreloaded } from '../lib/preloaded';
 import { usePageTitle } from '../lib/usePageTitle';
 
 const SORTS = [
@@ -25,14 +26,7 @@ const SORTS = [
 export default function Products() {
   const [params, setParams] = useSearchParams();
   const { categories, categoryById, brands } = useCatalog();
-  const [result, setResult] = useState({
-    items: [],
-    total: 0,
-    totalPages: 1,
-    failed: false,
-  });
   const [facets, setFacets] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [priceDraft, setPriceDraft] = useState({ min: '', max: '' });
   const [filtersOpen, setFiltersOpen] = useState(false);
 
@@ -68,22 +62,54 @@ export default function Products() {
   }, [params]);
 
   const queryString = useMemo(() => buildQuery(query), [query]);
+  const [result, setResult] = useState(() => {
+    const preloaded = peekPreloaded(`/products${queryString}`);
+    return {
+      items: preloaded?.items ?? [],
+      total: preloaded?.total ?? 0,
+      totalPages: preloaded?.totalPages ?? 1,
+      failed: false,
+    };
+  });
+  const [loading, setLoading] = useState(() => !peekPreloaded(`/products${queryString}`));
 
-  const categoryTitle = categoryById.get(Number(params.get('categoryId')))?.title;
-  const plainListing = !params.get('search') && !params.get('categoryId');
-  usePageTitle(
-    params.get('search')
-      ? `جستجوی «${params.get('search')}»`
-      : (categoryTitle ?? 'همه کالاها'),
-    {
-      // The panel's SEO settings apply to the plain listing only; a
-      // category page describes its category.
-      seoKey: plainListing ? 'products' : undefined,
-      description: categoryTitle
-        ? `خرید ${categoryTitle} از ماراتون پارتز، با قیمت روز و ارسال به سراسر ایران.`
-        : undefined,
-    },
+  const search = params.get('search')?.trim();
+  const category = categoryById.get(Number(params.get('categoryId')));
+  const brand = brands.find((item) => item.id === Number(params.get('brandId')));
+  // The same words as the server writes for this address
+  // (backend/src/seo/storefront-page.service.ts).
+  const listingName = category
+    ? brand
+      ? `${category.title} ${brand.title}`
+      : category.title
+    : brand
+      ? `محصولات ${brand.title}`
+      : null;
+  const heading = search ? `جستجوی «${search}»` : (listingName ?? 'همه کالاها');
+  const pageSuffix = query.page > 1 ? ` - صفحه ${query.page.toLocaleString('fa-IR')}` : '';
+  const plainListing = !search && !listingName;
+  const narrowed = ['minPrice', 'maxPrice', 'inStock', 'onSale', 'attributeOptions'].some((name) =>
+    params.get(name),
   );
+  // A filtered or sorted copy names the plain listing it narrows.
+  const canonicalQuery = buildQuery({
+    categoryId: category?.id,
+    brandId: brand?.id,
+    page: query.page > 1 && !narrowed ? query.page : undefined,
+  });
+  usePageTitle(`${heading}${pageSuffix}`, {
+    // The panel's SEO settings apply to the plain listing only; a
+    // category page describes its category.
+    seoKey: plainListing && !pageSuffix ? 'products' : undefined,
+    description: listingName
+      ? `خرید ${listingName} از ماراتون پارتز، با قیمت روز و ارسال به سراسر ایران.`
+      : undefined,
+    canonical: search ? undefined : `/products${canonicalQuery}`,
+    // The category's or brand's name has not arrived yet.
+    pending:
+      (Boolean(params.get('categoryId')) && !category && categories.length === 0) ||
+      (Boolean(params.get('brandId')) && !brand && brands.length === 0),
+  });
 
   // Paging changes only the query string, which the layout does not treat
   // as a new page: the next 24 products loaded while the customer was
@@ -94,7 +120,7 @@ export default function Products() {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    if (!peekPreloaded(`/products${queryString}`)) setLoading(true);
 
     api
       .get(`/products${queryString}`)
@@ -394,7 +420,14 @@ export default function Products() {
 
   return (
     <div className="container page">
-      <Breadcrumb items={[{ label: 'فروشگاه' }]} />
+      <Breadcrumb
+        items={
+          listingName || search
+            ? [{ label: 'فروشگاه', to: '/products' }, { label: heading }]
+            : [{ label: 'فروشگاه' }]
+        }
+      />
+      <h1 className="listing-title">{heading}</h1>
 
       <div className="listing">
         <div className="filters-desktop">{renderFilters('desktop')}</div>
@@ -483,7 +516,13 @@ export default function Products() {
               <Pagination
                 page={query.page}
                 totalPages={result.totalPages}
-                onChange={(page) => update({ page }, { resetPage: false })}
+                hrefFor={(page) => {
+                  const next = new URLSearchParams(params);
+                  if (page > 1) next.set('page', String(page));
+                  else next.delete('page');
+                  const nextQuery = next.toString();
+                  return `/products${nextQuery ? `?${nextQuery}` : ''}`;
+                }}
               />
             </>
           )}

@@ -46,6 +46,11 @@ import userRoleEnum from '../users/enums/userRoleEnum';
 import { ParseIdPipe } from '../common/pipes/parse-id.pipe';
 import { TwoFactorService } from './two-factor/two-factor.service';
 import {
+  AdminConfirmation,
+  RequiresConfirmation,
+} from '../common/security/admin-confirmation';
+import {
+  ConfirmDto,
   DisableTwoFactorDto,
   TwoFactorCodeDto,
   TwoFactorSetupDto,
@@ -61,6 +66,7 @@ export class AuthController {
     private readonly authService: AuthService,
     private readonly configService: ConfigService,
     private readonly twoFactor: TwoFactorService,
+    private readonly confirmation: AdminConfirmation,
   ) {}
 
   // Per number: the real limit. Per IP: only a ceiling on one address
@@ -205,6 +211,11 @@ export class AuthController {
     @Req() request: Request,
     @CurrentUser() currentUser: CurrentUserPayload,
   ) {
+    // Turning it on for the first time: whoever holds a stolen token must
+    // not be the one whose phone gets registered. Moving it asks for a code
+    // from the current app instead.
+    const { enabled } = await this.twoFactor.status(currentUser.userId);
+    if (!enabled) this.confirmation.assert(request);
     const setup = await this.twoFactor.beginSetupFromPanel(
       { id: currentUser.userId, mobile: currentUser.mobile },
       dto.code,
@@ -250,7 +261,27 @@ export class AuthController {
     return { message: 'Two-step sign-in is off' };
   }
 
+  // What the panel asks for before a sensitive action; see
+  // common/security/admin-confirmation.ts.
+  @Throttle({ default: { limit: 10, ttl: MINUTE } })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(userRoleEnum.AdminUser)
+  @HttpCode(HttpStatus.OK)
+  @Post('confirm')
+  async confirm(
+    @Body() dto: ConfirmDto,
+    @Req() request: Request,
+    @CurrentUser() currentUser: CurrentUserPayload,
+  ) {
+    await this.twoFactor.confirmIdentity(currentUser.userId, dto, request.ip);
+    return {
+      data: this.confirmation.issue(currentUser.userId),
+      message: 'Confirmed',
+    };
+  }
+
   // For an admin who lost their phone - done by another admin.
+  @RequiresConfirmation()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(userRoleEnum.AdminUser)
   @Delete('2fa/users/:id')

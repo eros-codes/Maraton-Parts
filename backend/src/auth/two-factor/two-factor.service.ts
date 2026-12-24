@@ -4,6 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
+import { RefreshToken } from '../entities/refresh-token.entity';
 import { AdminTwoFactor } from '../entities/admin-two-factor.entity';
 import { User } from '../../users/entities/user.entity';
 import userRoleEnum from '../../users/enums/userRoleEnum';
@@ -56,6 +57,8 @@ export class TwoFactorService {
     private readonly records: Repository<AdminTwoFactor>,
     @InjectRepository(User)
     private readonly users: Repository<User>,
+    @InjectRepository(RefreshToken)
+    private readonly sessions: Repository<RefreshToken>,
     private readonly config: ConfigService,
     private readonly jwt: JwtService,
     private readonly lockouts: LoginLockoutService,
@@ -259,6 +262,36 @@ export class TwoFactorService {
     );
   }
 
+  // Proof, before a sensitive action, that the person at the panel is the
+  // admin who signed in. With the app on, only its code will do: the
+  // password alone is what two-step sign-in is there not to trust. Wrong
+  // ones count towards the same lock as at sign-in.
+  async confirmIdentity(
+    userId: number,
+    given: { code?: string; password?: string },
+    ip?: string | null,
+  ): Promise<void> {
+    const user = await this.users.findOne({
+      where: { id: userId },
+      select: { id: true, mobile: true, password: true },
+    });
+    if (!user) throw this.challengeExpired();
+    await this.lockouts.assertNotLocked(user.mobile);
+    const { enabled } = await this.status(userId);
+    const ok = enabled
+      ? !!given.code && (await this.checkCode(userId, given.code))
+      : !!given.password &&
+        (await bcrypt.compare(given.password, user.password));
+    if (ok) return;
+    await this.lockouts.recordFailure(user.mobile, ip);
+    throw enabled
+      ? this.wrongCode()
+      : AppError.unauthorized(
+          ErrorCodes.CURRENT_PASSWORD_INCORRECT,
+          'The current password is incorrect',
+        );
+  }
+
   // Another admin, for someone who lost their phone. They set it up again
   // at their next sign-in (when required) or from the panel.
   async reset(
@@ -279,6 +312,12 @@ export class TwoFactorService {
     });
     if (!target) throw this.challengeExpired();
     await this.records.delete({ user_id: targetId });
+    // The lost phone may be signed in to the panel as well.
+    await this.users.update(
+      { id: targetId },
+      { tokens_valid_after: new Date() },
+    );
+    await this.sessions.delete({ user: { id: targetId } });
     await this.securityEvents.record(
       'security.two_factor_reset',
       {

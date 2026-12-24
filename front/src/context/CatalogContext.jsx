@@ -7,51 +7,43 @@ import {
   useState,
 } from 'react';
 import { api } from '../lib/api';
+import { peekPreloaded } from '../lib/preloaded';
 
 const CatalogContext = createContext(null);
 
-// The category tree, the brands and the attribute list change rarely but
-// are needed by the header, the filter panel and the product page. They
+const listOf = (value) => (Array.isArray(value) ? value : (value?.items ?? []));
+
+// The category tree and the brands change rarely but are needed by the
+// header, the filter panel and the product page. They
 // are fetched once per visit and shared from here, so moving between
 // pages costs no requests.
 export function CatalogProvider({ children }) {
-  const [categories, setCategories] = useState([]);
-  const [brands, setBrands] = useState([]);
-  const [attributes, setAttributes] = useState([]);
+  const [categories, setCategories] = useState(() => listOf(peekPreloaded('/categories/tree')));
+  const [brands, setBrands] = useState(() => listOf(peekPreloaded('/brands')));
   // The shop's stated policies, from the API that enforces them (see
   // returnWindowLabel). null until it has answered.
-  const [shop, setShop] = useState({ returnWindowDays: null });
-  const [loading, setLoading] = useState(true);
+  const [shop, setShop] = useState(
+    () => peekPreloaded('/shop/info') ?? { returnWindowDays: null },
+  );
+  const [loading, setLoading] = useState(() => !peekPreloaded('/categories/tree'));
 
   const load = useCallback(async () => {
-    setLoading(true);
+    if (!peekPreloaded('/categories/tree')) setLoading(true);
     const results = await Promise.allSettled([
       api.get('/categories/tree'),
       api.get('/brands'),
-      api.get('/attributes'),
       api.get('/shop/info'),
     ]);
-    const [tree, brandList, attributeList, shopInfo] = results;
+    const [tree, brandList, shopInfo] = results;
     if (shopInfo.status === 'fulfilled' && shopInfo.value) {
       setShop(shopInfo.value);
     }
 
     if (tree.status === 'fulfilled') {
-      setCategories(Array.isArray(tree.value) ? tree.value : (tree.value?.items ?? []));
+      setCategories(listOf(tree.value));
     }
     if (brandList.status === 'fulfilled') {
-      setBrands(
-        Array.isArray(brandList.value)
-          ? brandList.value
-          : (brandList.value?.items ?? []),
-      );
-    }
-    if (attributeList.status === 'fulfilled') {
-      setAttributes(
-        Array.isArray(attributeList.value)
-          ? attributeList.value
-          : (attributeList.value?.items ?? []),
-      );
+      setBrands(listOf(brandList.value));
     }
     setLoading(false);
   }, []);
@@ -75,8 +67,8 @@ export function CatalogProvider({ children }) {
   }, [categories]);
 
   const value = useMemo(
-    () => ({ categories, categoryById, brands, attributes, shop, loading, reload: load }),
-    [categories, categoryById, brands, attributes, shop, loading, load],
+    () => ({ categories, categoryById, brands, shop, loading, reload: load }),
+    [categories, categoryById, brands, shop, loading, load],
   );
 
   return (

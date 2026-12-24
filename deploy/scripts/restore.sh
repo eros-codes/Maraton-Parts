@@ -11,10 +11,10 @@
 # Before replacing anything it backs up what is there now (label
 # "pre-restore"), so a restore of the wrong file can itself be undone.
 # Then it brings the schema up to the deployed code with the migrations,
-# the same as deploy.sh does.
+# the same as an update does.
 set -euo pipefail
 
-APP_DIR=${MARATON_PARTS_APP_DIR:-/srv/maraton-parts}
+APP_DIR=${MARATON_PARTS_APP_DIR:-/srv/maraton-parts/current}
 APP_USER=maratonparts
 ENV_FILE=${MARATON_PARTS_ENV_FILE:-/etc/maraton-parts/backend.env}
 BACKUP_ENV_FILE=${MARATON_PARTS_BACKUP_ENV_FILE:-/etc/maraton-parts/backup.env}

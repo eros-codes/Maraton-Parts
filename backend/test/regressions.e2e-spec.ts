@@ -5,6 +5,7 @@ import { assertDisposableTestDatabase } from './assert-test-database';
 import {
   PASSWORD,
   bootApp,
+  confirmationFor,
   createAccount,
   idempotencyKey,
 } from './shop-helpers';
@@ -275,9 +276,9 @@ describe('Regressions (e2e)', () => {
       const customer = await createAccount(app, userRoleEnum.NormalUser);
       await new Promise((resolve) => setTimeout(resolve, 1_100));
 
-      const set = await asAdmin(api().patch(`/users/${customer.id}`)).send({
-        password: 'AdminSet9x',
-      });
+      const set = await asAdmin(api().patch(`/users/${customer.id}`))
+        .set(await confirmationFor(app, admin.token))
+        .send({ password: 'AdminSet9x' });
       expect(set.status).toBe(200);
 
       const old = await api()

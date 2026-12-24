@@ -26,6 +26,7 @@ const mockUsersService = () => ({
   findOneByMobileWithPassword: jest.fn(),
   createWithHashedPassword: jest.fn(),
   setPassword: jest.fn(),
+  announcePasswordChange: jest.fn(),
   findOneWithPassword: jest.fn(),
 });
 

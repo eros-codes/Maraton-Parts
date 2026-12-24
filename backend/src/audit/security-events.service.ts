@@ -16,6 +16,7 @@ export type SecurityEventAction =
   | 'security.admin_access_denied'
   | 'security.insecure_request_rejected'
   | 'security.admin_granted'
+  | 'security.admin_password_changed'
   | 'security.two_factor_enabled'
   | 'security.two_factor_disabled'
   | 'security.two_factor_reset';

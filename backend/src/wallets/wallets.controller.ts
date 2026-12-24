@@ -27,6 +27,7 @@ import { ParseIdPipe } from '../common/pipes/parse-id.pipe';
 import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { RequiresConfirmation } from '../common/security/admin-confirmation';
 
 @UseGuards(JwtAuthGuard)
 @ApiTags('Wallets')
@@ -137,6 +138,7 @@ export class WalletsController {
     };
   }
 
+  @RequiresConfirmation()
   @UseGuards(RolesGuard)
   @Roles(userRoleEnum.AdminUser)
   @Patch(':id/charge')
@@ -155,6 +157,7 @@ export class WalletsController {
   // Staff only. Customers could call this on their own wallet - with no
   // payout behind it, it only made their money disappear - and a staff
   // withdrawal went unrecorded in the audit log.
+  @RequiresConfirmation()
   @UseGuards(RolesGuard)
   @Roles(userRoleEnum.AdminUser)
   @Patch(':id/withdraw')

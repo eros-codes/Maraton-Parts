@@ -156,7 +156,10 @@ export function Breadcrumb({ items }) {
   );
 }
 
-export function Pagination({ page, totalPages, onChange }) {
+// `hrefFor(page)` makes each page a real link - one a visitor can open in a
+// new tab and a search engine can follow; `onChange(page)` makes them
+// buttons, for lists that are not a page of their own.
+export function Pagination({ page, totalPages, onChange, hrefFor }) {
   if (!totalPages || totalPages < 2) return null;
 
   const pages = [];
@@ -164,45 +167,39 @@ export function Pagination({ page, totalPages, onChange }) {
   const to = Math.min(totalPages, from + 4);
   for (let i = from; i <= to; i += 1) pages.push(i);
 
+  const item = (target, label, { disabled = false, ...rest } = {}) =>
+    hrefFor && !disabled ? (
+      <Link key={label} className="page-btn" to={hrefFor(target)} {...rest}>
+        {label}
+      </Link>
+    ) : (
+      <button
+        key={label}
+        className="page-btn"
+        onClick={() => onChange?.(target)}
+        disabled={disabled}
+        {...rest}
+      >
+        {label}
+      </button>
+    );
+  const number = (target) => target.toLocaleString('fa-IR');
+
   return (
-    <div className="pagination">
-      <button
-        className="page-btn"
-        onClick={() => onChange(page - 1)}
-        disabled={page <= 1}
-      >
-        قبلی
-      </button>
-      {from > 1 ? (
-        <button className="page-btn" onClick={() => onChange(1)}>
-          ۱
-        </button>
-      ) : null}
+    <nav className="pagination" aria-label="صفحه‌ها">
+      {item(page - 1, 'قبلی', { disabled: page <= 1 })}
+      {from > 1 ? item(1, number(1)) : null}
       {from > 2 ? <span className="muted">…</span> : null}
-      {pages.map((item) => (
-        <button
-          key={item}
-          className="page-btn"
-          data-active={item === page}
-          onClick={() => onChange(item)}
-        >
-          {item.toLocaleString('fa-IR')}
-        </button>
-      ))}
+      {pages.map((target) =>
+        item(target, number(target), {
+          'data-active': target === page,
+          'aria-current': target === page ? 'page' : undefined,
+        }),
+      )}
       {to < totalPages - 1 ? <span className="muted">…</span> : null}
-      {to < totalPages ? (
-        <button className="page-btn" onClick={() => onChange(totalPages)}>
-          {totalPages.toLocaleString('fa-IR')}
-        </button>
-      ) : null}
-      <button
-        className="page-btn"
-        onClick={() => onChange(page + 1)}
-        disabled={page >= totalPages}
-      >
-        بعدی
-      </button>
-    </div>
+      {to < totalPages ? item(totalPages, number(totalPages)) : null}
+      {item(page + 1, 'بعدی', { disabled: page >= totalPages })}
+    </nav>
   );
 }
 

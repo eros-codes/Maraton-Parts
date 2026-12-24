@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import * as bcrypt from 'bcrypt';
 import dataSource from '../data-source';
+import { isCommonPassword } from '../common/validation/password';
 import { User } from '../users/entities/user.entity';
 import userRoleEnum from '../users/enums/userRoleEnum';
 
@@ -25,6 +26,11 @@ async function seedAdmin() {
     console.error(
       'ADMIN_PASSWORD must be at least 10 characters - this account can do anything in the shop.',
     );
+    process.exit(1);
+  }
+
+  if (password && isCommonPassword(password)) {
+    console.error('ADMIN_PASSWORD is one of the first anyone guesses.');
     process.exit(1);
   }
 

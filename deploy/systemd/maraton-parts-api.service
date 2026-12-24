@@ -7,7 +7,8 @@ Wants=network-online.target
 Type=simple
 User=maratonparts
 Group=maratonparts
-WorkingDirectory=/srv/maraton-parts/backend
+# The running release: `maraton update` and `maraton rollback` move this link.
+WorkingDirectory=/srv/maraton-parts/current/backend
 EnvironmentFile=/etc/maraton-parts/backend.env
 ExecStart=/usr/bin/node dist/main
 Restart=on-failure

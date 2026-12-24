@@ -1,211 +1,130 @@
-# استقرار Maraton Parts روی سرور
+# استقرار Maraton Parts
 
-این راهنما یک **دموی عمومی برای پورتفولیو** را روی یک سرور ابری اوبونتو (۲۲.۰۴ یا ۲۴.۰۴) بالا می‌آورد:
+همه‌ی کارهای سرور با یک دستور انجام می‌شود: `maraton`. فهرست کامل روی خود سرور: `sudo maraton help`.
 
-| آدرس | چه چیزی |
+| می‌خواهی… | بزن |
 |---|---|
-| `https://shop.aboutarvin.ir` | فروشگاه |
-| `https://admin.shop.aboutarvin.ir` | پنل مدیریت |
-
-هر کدام `/api` را روی همان میزبان به بک‌اند پراکسی می‌کنند — همان کاری که Vite در توسعه می‌کند. پس کوکی‌ها first-party می‌مانند و کوکی فروشگاه و پنل از هم جدا هستند.
-
-همه‌ی این پیکربندی قبل از نوشتن این راهنما پشت یک nginx واقعی با HTTPS و `NODE_ENV=production` تست شده است.
-
----
-
-## ۰. پیش از شروع
-
-- **سرور ابری (VPS)، نه هاست اشتراکی.** NestJS یک پروسه‌ی دائمی است و MySQL هم کنارش لازم است. برای دمو حدود **۲ گیگ رم** کافی است.
-- در DNS دامنه‌ی `aboutarvin.ir` دو رکورد `A` بساز که به IP سرور اشاره کنند:
-  - `shop` → IP سرور
-  - `admin.shop` → IP سرور
-
-> **یک نکته‌ی عملی:** اگر سرور به مخازن خارجی (npm، NodeSource) دسترسی محدود داشت، از mirror داخلی که میزبانت ارائه می‌دهد استفاده کن.
+| نسخه‌ی جدید را از گیت‌هاب بالا بیاوری | `sudo maraton update` |
+| به نسخه‌ی قبلی برگردی | `sudo maraton rollback` |
+| ببینی همه‌چیز سالم است | `sudo maraton status` |
+| کد ثبت‌نام‌ها را ببینی (فقط در حالت دمو) | `sudo maraton otp` یا زنده: `sudo maraton otp -f` |
+| لاگ ببینی | `sudo maraton logs api`، `logs errors`، `logs nginx`، `logs backup` |
+| پشتیبان بگیری یا فهرستش را ببینی | `sudo maraton backup`، `sudo maraton backups` |
+| یک پشتیبان را برگردانی | `sudo maraton restore <نام فایل>` (با عکس‌ها: `--images`) |
+| تنظیمات را عوض کنی | `sudo maraton env edit` یا `sudo maraton env set KEY` |
+| داده‌ی دمو را پاک کنی و کالاها بمانند | `sudo maraton clean-demo` |
+| فروشگاه را واقعاً باز کنی | `sudo maraton go-live` |
+| دامنه را عوض کنی | `sudo maraton domain example.ir` |
 
 ---
 
-## ۱. نصب بسته‌ها
+## ۱. سروری که فروشگاه از قبل رویش هست
+
+فقط بار اول:
 
 ```bash
-sudo apt update
-sudo apt install -y nginx mysql-server git curl certbot python3-certbot-nginx
-
-# Node.js 22
-curl -fsSL https://deb.nodesource.com/setup_22.x | sudo bash -
-sudo apt install -y nodejs
-node -v   # باید v22.x باشد
+cd /srv/maraton-parts
+sudo -u maratonparts git pull --ff-only
+sudo bash deploy/maraton update
 ```
+
+از آن به بعد فقط `sudo maraton update`. تنظیمات، دیتابیس، عکس‌ها و گواهی HTTPS همان قبلی‌ها می‌مانند.
+
+`update` به ترتیب این کارها را می‌کند:
+
+1. کد جدید را می‌گیرد و در پوشه‌ی جدا (`releases/<زمان>`) build می‌کند. سایت در این مدت با نسخه‌ی قبلی کار می‌کند؛ اگر build نشود، هیچ چیز عوض نشده.
+2. بررسی می‌کند که نسخه‌ی جدید با `backend.env` بالا می‌آید.
+3. از دیتابیس پشتیبان می‌گیرد و مایگریشن‌ها را اجرا می‌کند.
+4. نسخه را عوض می‌کند و منتظر جواب API می‌ماند. اگر جواب ندهد، **خودش به نسخه‌ی قبلی برمی‌گردد** و خطا را نشان می‌دهد.
+5. اگر تنظیمات nginx عوض شده باشد، آن را هم به‌روز می‌کند.
+
+سه نسخه‌ی آخر روی سرور می‌مانند. `rollback` فقط کد را برمی‌گرداند، نه دیتابیس را.
 
 ---
 
-## ۲. کاربر و پوشه‌ها
+## ۲. سرور نو
+
+اوبونتو ۲۲.۰۴ یا ۲۴.۰۴ با حدود ۲ گیگ رم. اول در DNS دو رکورد `A` به IP سرور بساز: `example.ir` و `admin.example.ir` (و اگر خواستی `www`). بعد:
 
 ```bash
-sudo useradd --system --create-home --shell /usr/sbin/nologin maratonparts
-
-# کد: سه پوشه‌ی backend، front، admin و همین پوشه‌ی deploy
-sudo mkdir -p /srv/maraton-parts
-# ... کد را اینجا بگذار (git clone یا آپلود) ...
-sudo chown -R maratonparts:maratonparts /srv/maraton-parts
-# اسکریپت‌ها همیشه با `bash` اجرا می‌شوند، پس اجرایی‌بودنشان (chmod +x) مهم نیست.
-
-# تصاویر آپلودشده، بیرون از پوشه‌ی کد تا استقرار بعدی دستشان نزند.
-# هر دو سطح باید مال maratonparts باشند - `install -d` فقط پوشه‌ی آخر را
-# به کاربر می‌دهد.
-sudo install -d -o maratonparts -g maratonparts /var/lib/maraton-parts
-sudo install -d -o maratonparts -g maratonparts /var/lib/maraton-parts/uploads
-
-sudo install -d /etc/maraton-parts
+sudo git clone <آدرس مخزن> /srv/maraton-parts
+sudo bash /srv/maraton-parts/deploy/maraton install --domain example.ir --email you@example.ir
 ```
+
+بسته‌ها، دیتابیس، رمزها، فایروال، گواهی HTTPS، سرویس‌ها، پشتیبان شبانه، کالاهای اولیه و حساب مدیر را خودش می‌سازد. با `--empty` بدون کالا شروع می‌کند.
+
+فروشگاه در **حالت آزمایشی** بالا می‌آید: درگاه تست زرین‌پال، و کد پیامکی در لاگ (`sudo maraton otp`). برای فروش واقعی `go-live` را بزن.
+
+> اگر سرور به npm یا NodeSource دسترسی نداشت، از mirror میزبانت استفاده کن.
 
 ---
 
-## ۳. دیتابیس
+## ۳. باز کردن فروشگاه
 
 ```bash
-sudo mysql
+sudo maraton go-live
 ```
 
-```sql
-CREATE DATABASE maraton_parts CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER 'maraton_parts'@'localhost' IDENTIFIED BY 'یک-رمز-قوی';
--- فقط همین یک دیتابیس، و فقط کارهایی که برنامه و مایگریشن‌ها لازم دارند
--- (نه GRANT، نه FILE، نه دسترسی به دیتابیس‌های دیگر):
-GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, DROP, REFERENCES,
-      CREATE TEMPORARY TABLES, LOCK TABLES, TRIGGER, SHOW VIEW, EVENT
-  ON maraton_parts.* TO 'maraton_parts'@'localhost';
-FLUSH PRIVILEGES;
-EXIT;
-```
+1. شناسه‌ی پذیرنده‌ی زرین‌پال و کلید و قالب sms.ir را می‌پرسد (اگر در تنظیمات نباشند).
+2. همان `clean-demo` را اجرا می‌کند.
+3. پرداخت واقعی را روشن و `DEMO_MODE` را حذف می‌کند. اگر API با تنظیمات جدید بالا نیاید، تنظیمات قبلی را برمی‌گرداند.
+4. گزارش آمادگی را نشان می‌دهد (`sudo maraton check`). تا وقتی `[FAIL]` هست، سفارش واقعی نگیر.
 
-رمز دیتابیس حداقل ۱۲ کاراکتر باشد (برنامه در production کوتاه‌ترش را قبول نمی‌کند). با این بساز:
+بعد، اولین ورود هر مدیر یک کد QR نشان می‌دهد؛ با Google Authenticator اسکنش کن. اگر گوشی تنها مدیر گم شد: `sudo maraton admin reset-2fa 09xxxxxxxxx`.
 
-```bash
-openssl rand -base64 24
-```
+در آخر یک خرید واقعی با مبلغ کم انجام بده و از پنل لغوش کن. فقط این کار ثابت می‌کند که درگاه، پیامک و برگشت پول کار می‌کنند.
 
-MySQL باید فقط روی خود سرور گوش بدهد. در `/etc/mysql/mysql.conf.d/mysqld.cnf` این خط باشد و بعد `sudo systemctl restart mysql`:
+### `clean-demo` چه چیزی را پاک می‌کند
 
-```
-bind-address = 127.0.0.1
-```
+| پاک می‌شود | می‌ماند |
+|---|---|
+| مشتری‌ها، سفارش‌ها، کیف پول‌ها، نظرها، تیکت‌ها و مرجوعی‌های ساختگی | همه‌ی کالاها، چه اولیه و چه آن‌هایی که کارفرما اضافه یا ویرایش کرده |
+| پنج کد تخفیف دمو | دسته‌ها، برندها، عکس‌ها، بنرها، مقاله‌ها، ارسال و سئو |
+| حساب‌های دمو، از جمله مدیر `09120000001` | مدیرهای واقعی (اگر نباشد، اول می‌سازد) |
 
-فایروال هم فقط SSH و nginx را باز بگذارد:
+- قبل از پاک کردن، پشتیبان کامل می‌گیرد و تأیید می‌خواهد.
+- حساب‌هایی که دمو نساخته را نشان می‌دهد و می‌پرسد که آن‌ها هم پاک شوند یا نه.
+- تا وقتی درگاه روی تست است، کیف پول همه خالی می‌شود، چون آن پول واقعی نبوده.
+- **موجودی انبار ۷۰ کالای اولیه ساختگی است.** قبل از فروش در پنل درستش کن، یا با `--zero-stock` همه را صفر کن.
+- بازنشانی شبانه را هم برای همیشه خاموش می‌کند. فقط همین یک کار: `sudo maraton keep-data`.
 
-```bash
-sudo ufw allow OpenSSH
-sudo ufw allow 'Nginx Full'
-sudo ufw enable
-```
+### تنظیمات دیگری که بهتر است پر شوند
 
-API در production خودش فقط روی `127.0.0.1:3000` گوش می‌دهد و درخواست HTTP ساده (بدون HTTPS) را با 403 رد می‌کند؛ `launch-check.sh` همهٔ این‌ها را چک می‌کند.
+با `sudo maraton env edit`؛ توضیح هر کدام در `deploy/env/backend.env.example` است:
+
+- مشخصات فروشگاه (`SHOP_*`) و اینماد (`ENAMAD_ID`، `ENAMAD_CODE`)
+- قالب پیامک سفارش‌ها (`SMSIR_ORDER_*_TEMPLATE_ID`) و «موجود شد خبرم کن» (`SMSIR_RESTOCK_TEMPLATE_ID`، با پارامتر `PRODUCT`)
+- هشدار امنیتی: پیامک (`SECURITY_ALERT_MOBILES` و `SMSIR_SECURITY_ALERT_TEMPLATE_ID`، با پارامتر `EVENT`) یا بات بله (`ALERT_BOT_TOKEN`، `ALERT_BOT_CHAT_ID`)
+- گزارش خطا (`SENTRY_DSN`)
+
+مقداری که فاصله یا علامت خاص دارد باید داخل `'...'` باشد. `env set` خودش این کار را می‌کند. تنظیم خراب اعمال نمی‌شود: قبلی برمی‌گردد و سایت پایین نمی‌آید.
 
 ---
 
-## ۴. فایل env
+## ۴. دامنه
+
+رکوردهای DNS را بساز و بعد:
 
 ```bash
-sudo cp /srv/maraton-parts/deploy/env/backend.env.example /etc/maraton-parts/backend.env
-sudo nano /etc/maraton-parts/backend.env
+sudo maraton domain example.ir
 ```
 
-هر `CHANGE_ME` را پر کن:
-
-- `DB_PASSWORD` همان رمزی که در قدم ۳ گذاشتی
-- `JWT_SECRET_KEY` و `OTP_HASH_SECRET` — هر کدام را جدا بساز:
-  ```bash
-  openssl rand -hex 32
-  ```
-
-بعد دسترسی را ببند — این فایل رمزها را دارد:
-
-```bash
-sudo chown root:maratonparts /etc/maraton-parts/backend.env
-sudo chmod 640 /etc/maraton-parts/backend.env
-```
-
-تنظیمات پشتیبان‌گیری فایل جدای خودش را دارد (فعلاً با همان پیش‌فرض‌ها؛ در قدم ۹ کاملش می‌کنیم):
-
-```bash
-sudo cp /srv/maraton-parts/deploy/env/backup.env.example /etc/maraton-parts/backup.env
-sudo chown root:root /etc/maraton-parts/backup.env
-sudo chmod 600 /etc/maraton-parts/backup.env
-```
+گواهی می‌گیرد، تنظیمات و nginx را عوض می‌کند و آدرس عکس‌ها و فایل‌های داخل دیتابیس را هم به دامنه‌ی جدید می‌برد. پنل همیشه `admin.<دامنه>` است.
 
 ---
 
-## ۵. سرویس‌ها
+## ۵. پشتیبان‌گیری
+
+هر شب ساعت ۳:۳۰ به وقت تهران، و قبل از هر `update`، `clean-demo`، `restore` و `domain`. هر نسخه همان لحظه در یک دیتابیس موقت بازگردانی می‌شود تا معلوم شود سالم است. از هر نوع ۱۴ نسخه‌ی آخر می‌ماند.
 
 ```bash
-sudo cp /srv/maraton-parts/deploy/systemd/*.service /srv/maraton-parts/deploy/systemd/*.timer /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable maraton-parts-api
-sudo systemctl enable --now maraton-parts-demo-reset.timer
-sudo systemctl enable --now maraton-parts-backup.timer
+sudo maraton backups
+sudo maraton restore daily-db-20261213-033000.sql.gz             # فقط دیتابیس
+sudo maraton restore daily-db-20261213-033000.sql.gz --images    # عکس‌های همان لحظه هم
+sudo maraton restore daily-db-20261213-033000.sql.gz --check     # فقط امتحان؛ به سایت دست نمی‌زند
 ```
 
----
-
-## ۶. اولین استقرار و داده‌ی دمو
-
-```bash
-sudo bash /srv/maraton-parts/deploy/scripts/deploy.sh
-```
-
-این اسکریپت بک‌اند و هر دو فرانت را build می‌کند، مایگریشن‌ها را اجرا می‌کند و سرویس را بالا می‌آورد. در production اسکیما هرگز خودکار عوض نمی‌شود، پس این تنها راه به‌روز شدن دیتابیس است.
-
-بعد یک بار داده‌ی دمو را بریز (همان اسکریپتی که هر شب اجرا می‌شود):
-
-```bash
-sudo bash /srv/maraton-parts/deploy/scripts/reset-demo.sh
-```
-
----
-
-## ۷. nginx
-
-```bash
-sudo cp /srv/maraton-parts/deploy/nginx/maraton-parts-common.conf  /etc/nginx/snippets/
-sudo cp /srv/maraton-parts/deploy/nginx/maraton-parts-headers.conf /etc/nginx/snippets/
-sudo cp /srv/maraton-parts/deploy/nginx/maraton-parts.conf /etc/nginx/sites-available/
-sudo ln -s /etc/nginx/sites-available/maraton-parts.conf /etc/nginx/sites-enabled/
-sudo rm -f /etc/nginx/sites-enabled/default
-sudo nginx -t && sudo systemctl reload nginx
-```
-
----
-
-## ۸. HTTPS
-
-**این قدم اختیاری نیست.** در production کوکی رفرش `Secure` است و مرورگر روی HTTP اصلاً ذخیره‌اش نمی‌کند — همه بعد از ۱۵ دقیقه بی‌صدا از حساب خارج می‌شوند.
-
-```bash
-sudo certbot --nginx -d shop.aboutarvin.ir -d admin.shop.aboutarvin.ir
-```
-
-certbot listener‌های HTTPS و ریدایرکت را خودش به فایل nginx اضافه می‌کند، و تمدید خودکار را هم راه می‌اندازد. یک بار امتحانش کن:
-
-```bash
-sudo certbot renew --dry-run
-```
-
----
-
-## ۹. پشتیبان‌گیری
-
-سفارش‌ها، مشتری‌ها و **موجودی کیف پول‌ها** فقط در همین دیتابیس‌اند. اگر دیسک خراب شود، یک مایگریشن اشتباه اجرا شود یا کسی چیزی را پاک کند، بدون نسخه‌ی پشتیبان راهی برای برگرداندن نیست.
-
-### چه کار می‌کند
-
-`maraton-parts-backup.timer` هر شب ساعت **۳:۳۰ به وقت تهران** (نیم ساعت قبل از بازنشانی دمو) `deploy/scripts/backup.sh` را اجرا می‌کند:
-
-1. از دیتابیس یک dump فشرده می‌گیرد، بدون اینکه فروشگاه قفل شود.
-2. **مطمئن می‌شود dump سالم است.** بررسی می‌کند فایل کامل نوشته شده باشد، بعد آن را در یک دیتابیس موقت بازگردانی می‌کند، جدول‌ها و ردیف‌ها را می‌شمارد و دیتابیس موقت را پاک می‌کند. به نسخه‌ای که هیچ‌وقت بازگردانی نشده نمی‌شود اعتماد کرد.
-3. از تصاویر آپلودشده هم یک آرشیو می‌سازد.
-4. یک نسخه را **بیرون از سرور** می‌فرستد. پشتیبانی که روی همان دیسک باشد، با خود دیسک از بین می‌رود.
-5. فقط ۱۴ نسخه‌ی آخر را روی سرور نگه می‌دارد و بقیه را پاک می‌کند.
-
-علاوه بر این، `deploy.sh` هم **قبل از هر مایگریشن** یک نسخه با برچسب `pre-deploy` می‌گیرد. اگر این پشتیبان‌گیری شکست بخورد، استقرار ادامه پیدا نمی‌کند (`SKIP_BACKUP=1` این را دور می‌زند).
+قبل از بازگردانی، از وضعیت فعلی یک نسخه‌ی `pre-restore` گرفته می‌شود.
 
 ### کپی بیرون از سرور (rclone)
 
@@ -231,148 +150,28 @@ sudo nano /etc/maraton-parts/backup.env     # BACKUP_RCLONE_REMOTE=maraton-parts
 
 پشتیبانی که بی‌صدا از کار افتاده باشد، معمولاً روزی کشف می‌شود که به آن نیاز داری. در [healthchecks.io](https://healthchecks.io) (یا Uptime Kuma از نوع push) یک check روزانه بساز و آدرسش را در `BACKUP_HEALTHCHECK_URL` بگذار. اسکریپت بعد از هر پشتیبان موفق آن آدرس را صدا می‌زند و بعد از هر شکست `<آدرس>/fail` را. اگر یک روز هیچ خبری نرسد، همان سرویس به تو اطلاع می‌دهد.
 
-### اولین اجرا
+### اگر کل سرور از بین رفت
+
+روی سرور نو `install` را بزن (بخش ۲)، `rclone.conf` را با همان رمزها بساز، آخرین دو فایل `daily-db` و `daily-uploads` را بیاور و `restore` کن:
 
 ```bash
-sudo systemctl start maraton-parts-backup
-journalctl -u maraton-parts-backup -n 30            # باید با «Backup complete.» تمام شود
-ls -lh /var/backups/maraton-parts/
-sudo rclone --config /etc/maraton-parts/rclone.conf ls maraton-parts-crypt:nightly
-systemctl list-timers 'maraton-parts-*'             # زمان اجرای بعدی
-```
-
-### بازگردانی
-
-**فقط امتحان** (به دیتابیس اصلی دست نمی‌زند):
-
-```bash
-sudo bash /srv/maraton-parts/deploy/scripts/restore.sh --check /var/backups/maraton-parts/daily-db-20261011-033000.sql.gz
-```
-
-**بازگردانی واقعی:** کل دیتابیس (و با `--uploads` تصاویر هم) با نسخه‌ی پشتیبان جایگزین می‌شود. اسکریپت قبل از شروع اسم دیتابیس را از تو می‌پرسد:
-
-```bash
-sudo bash /srv/maraton-parts/deploy/scripts/restore.sh \
-  /var/backups/maraton-parts/daily-db-20261011-033000.sql.gz \
-  --uploads /var/backups/maraton-parts/daily-uploads-20261011-033000.tar.gz
-```
-
-قبل از جایگزینی، از وضعیت فعلی یک نسخه با برچسب `pre-restore` گرفته می‌شود. پس اگر فایل اشتباهی را بازگردانی کردی، می‌توانی برگردی. اگر نسخه‌ی پشتیبان از قبل از یک مایگریشن باشد، بعد از بازگردانی مایگریشن‌ها اجرا می‌شوند تا دیتابیس با کد فعلی جور شود. تصاویر قبلی هم کنار گذاشته می‌شوند (`uploads.before-restore-…`) و پاک نمی‌شوند.
-
-برای برداشتن یک نسخه از کپی بیرون از سرور:
-
-```bash
-sudo rclone --config /etc/maraton-parts/rclone.conf copy maraton-parts-crypt:nightly/daily-db-20261011-033000.sql.gz /var/backups/maraton-parts/
-```
-
-**اگر کل سرور از بین رفت:** روی سرور جدید قدم‌های ۱ تا ۵ را انجام بده. `rclone.conf` را با همان رمزهایی که بیرون از سرور ذخیره کرده بودی دوباره بساز، آخرین dump و آرشیو تصاویر را با دستور بالا بیاور، و `restore.sh` را با `--uploads` اجرا کن. بعد قدم‌های ۷ و ۸ را انجام بده.
-
-**ماهی یک بار** یک نسخه را از کپی بیرون از سرور دانلود کن و با `--check` امتحانش کن. پشتیبان‌گیری شبانه خودش هر نسخه را امتحان می‌کند، ولی فقط این کار ثابت می‌کند که کپی بیرون از سرور و رمزهایش هم واقعاً کار می‌کنند.
-
----
-
-## ۱۰. بررسی نهایی
-
-- [ ] `https://shop.aboutarvin.ir` باز می‌شود و کالاها و تصاویر دیده می‌شوند
-- [ ] ورود با حساب مشتری کار می‌کند
-- [ ] `https://admin.shop.aboutarvin.ir` باز می‌شود و ورود ادمین کار می‌کند
-- [ ] `curl -s https://shop.aboutarvin.ir/api/health` جواب می‌دهد
-- [ ] `journalctl -u maraton-parts-backup -n 5` با «Backup complete.» تمام می‌شود
-
----
-
-## ۱۱. صفحه‌ی پروژه در پورتفولیو
-
-پیامک در دمو تنظیم نشده، پس کد تأیید به جای پیامک در لاگ سرور چاپ می‌شود (فقط با `DEMO_MODE=true`؛ روی فروشگاه واقعی هرگز). برای دیدنش:
-
-```bash
-journalctl -u maraton-parts-api -f | grep --line-buffered -E '\[OTP|\[SMS'
-```
-
-بازدیدکننده‌ها به لاگ دسترسی ندارند، پس برای آن‌ها این حساب‌ها را روی صفحه‌ی پروژه بنویس:
-
-| نقش | موبایل | رمز |
-|---|---|---|
-| مشتری | `09120000002` | `Passw0rd1` |
-| مدیر | `09120000001` | `Passw0rd1` |
-
-و بنویس که داده‌ها **هر شب ساعت ۴ صبح** به حالت اول برمی‌گردند — هر چه بازدیدکننده‌ها پاک یا اضافه کنند.
-
-پرداخت آنلاین به sandbox زرین‌پال وصل است و پول واقعی جابه‌جا نمی‌شود.
-
----
-
-## به‌روزرسانی بعدی
-
-```bash
-sudo bash /srv/maraton-parts/deploy/scripts/deploy.sh
-```
-
-قبل از مایگریشن‌ها یک پشتیبان `pre-deploy` گرفته می‌شود (قدم ۹).
-
-## لاگ‌ها
-
-```bash
-journalctl -u maraton-parts-api -f                  # بک‌اند
-journalctl -u maraton-parts-demo-reset -n 50        # آخرین بازنشانی
-journalctl -u maraton-parts-backup -n 50            # آخرین پشتیبان‌گیری
-sudo tail -f /var/log/nginx/error.log          # nginx
+sudo rclone --config /etc/maraton-parts/rclone.conf copy maraton-parts-crypt:nightly/<نام فایل> /var/backups/maraton-parts/
+sudo maraton restore <daily-db-...> --images
 ```
 
 ---
 
-## روزی که مشتری واقعی پیدا شد
+## ۶. کجا چه چیزی هست
 
-در `/etc/maraton-parts/backend.env`:
+| مسیر | چه چیزی |
+|---|---|
+| `/srv/maraton-parts` | کد (git) |
+| `/srv/maraton-parts/releases/`، `current` | نسخه‌های build‌شده، و پیوند به نسخه‌ی در حال اجرا |
+| `/etc/maraton-parts/backend.env` | تنظیمات و رمزها |
+| `/etc/maraton-parts/backup.env` | تنظیمات پشتیبان‌گیری |
+| `/var/lib/maraton-parts/uploads` | عکس‌ها و فایل‌ها |
+| `/var/backups/maraton-parts` | پشتیبان‌ها |
 
-1. خط `DEMO_MODE=true` را **حذف کن.** بدون آن، بک‌اند با sandbox بالا نمی‌آید و اسکریپت بازنشانی هم از کار می‌افتد — این دو محافظ عمدی‌اند.
-2. `ZARINPAL_MODE=production` و `ZARINPAL_MERCHANT_ID` واقعی.
-3. `SMSIR_API_KEY` و `SMSIR_OTP_TEMPLATE_ID` از پنل sms.ir، و ترجیحاً `SMSIR_ACCOUNT_EXISTS_TEMPLATE_ID`. برای «موجود شد خبرم کن» هم یک قالب با پارامتر `PRODUCT` بساز (مثلاً «#PRODUCT# در ماراتون پارتز موجود شد.») و شناسه‌اش را در `SMSIR_RESTOCK_TEMPLATE_ID` بگذار. ورود با کد پیامکی از همان `SMSIR_OTP_TEMPLATE_ID` استفاده می‌کند.
-   `FRONTEND_URL` باید آدرس واقعی فروشگاه باشد؛ نقشه‌ی سایت (`/sitemap.xml`) لینک‌هایش را از آن می‌سازد. بعد از راه‌اندازی، آن را در Google Search Console ثبت کن.
-4. مشخصات کسب‌وکار (`SHOP_*`) و اینماد (`ENAMAD_ID`، `ENAMAD_CODE`) برای صفحه‌های تماس و قوانین.
-5. `SENTRY_DSN`، تا خطاهای سرور فقط در لاگ گم نشوند.
-6. هشدار امنیتی (یکی از دو راه، یا هر دو):
-   - پیامک: یک قالب در پنل sms.ir با یک پارامتر `EVENT` (مثلاً «هشدار امنیتی ماراتون پارتز: #EVENT#»)، شناسه‌اش در `SMSIR_SECURITY_ALERT_TEMPLATE_ID` و شماره‌ی خودت در `SECURITY_ALERT_MOBILES`.
-   - بات بله: در بله به `@botfather` پیام بده و یک بات بساز. توکنش را در `ALERT_BOT_TOKEN` بگذار، به بات خودت یک پیام بده، و شناسه‌ی چتت را در `ALERT_BOT_CHAT_ID` بگذار. برای تلگرام (فقط روی سرور خارج از ایران) `ALERT_BOT_API=https://api.telegram.org` را هم اضافه کن.
+## ۷. دموی عمومی
 
-   وقتی حساب یک مدیر با رمز اشتباه قفل شود، نشست یک مدیر دزدیده شده به نظر برسد، کسی مدیر شود، یا ورود دومرحله‌ای خاموش یا ریست شود، هشدار فوراً می‌رسد.
-
-**ورود دومرحله‌ای مدیرها** بدون `DEMO_MODE` خودبه‌خود اجباری است. اولین ورود هر مدیر بعد از این تغییر، قبل از باز شدن پنل یک کد QR نشان می‌دهد. آن را با Google Authenticator یا Microsoft Authenticator اسکن کن و کد ۶ رقمی را وارد کن. از آن به بعد، بعد از رمز عبور همین کد پرسیده می‌شود. اگر گوشی یک مدیر گم شد، مدیر دیگری از صفحه‌ی «کاربران» ورودش را ریست می‌کند. اگر تنها مدیر هستی، روی سرور بزن:
-
-```bash
-sudo -u maratonparts bash -c 'cd /srv/maraton-parts/backend && set -a && . /etc/maraton-parts/backend.env && set +a && npm run admin:reset-2fa -- 09xxxxxxxxx'
-```
-
-کلید برنامه‌ی احراز هویت رمزنگاری‌شده در دیتابیس ذخیره می‌شود و رمز آن از `OTP_HASH_SECRET` گرفته می‌شود. اگر این مقدار را عوض کنی، مدیرها در ورود بعدی دوباره QR را اسکن می‌کنند.
-
-و روی سرور:
-
-```bash
-sudo systemctl disable --now maraton-parts-demo-reset.timer
-```
-
-### دیتابیس تمیز با کالاهای فروشگاه
-
-دیتابیس دمو پر از سفارش، مشتری و نظر ساختگی است. سایت واقعی از یک دیتابیس خالی شروع می‌کند: فقط حساب مدیر و کالاهای فروشگاه (همان ۷۰ کالا، دسته‌بندی‌ها، برندها و روش‌های ارسال). سرویس را متوقف کن، دیتابیس را از نو بساز و بعد:
-
-```bash
-sudo systemctl stop maraton-parts-api
-sudo mysql -e "DROP DATABASE maraton_parts; CREATE DATABASE maraton_parts CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-sudo -u maratonparts bash -c 'cd /srv/maraton-parts/backend && set -a && . /etc/maraton-parts/backend.env && set +a \
-  && npm run migration:run \
-  && ALLOW_PRODUCTION_SEED=true ADMIN_MOBILE=09xxxxxxxxx ADMIN_PASSWORD="یک-رمز-قوی" ADMIN_DISPLAY_NAME="مدیر فروشگاه" npm run seed:admin \
-  && npm run seed:catalog'
-sudo systemctl start maraton-parts-api
-```
-
-`seed:catalog` (بدون `--fresh`) فقط روی فروشگاهی کار می‌کند که هنوز هیچ کالا، دسته‌بندی یا سفارشی ندارد و چیزی پاک نمی‌کند؛ اگر اشتباهی دوباره اجرا شود، بدون تغییر دادن چیزی خطا می‌دهد. `seed:mock` و `--fresh` روی production اصلاً اجرا نمی‌شوند. عکس‌های کالاهای دمو هم در `/var/lib/maraton-parts/products` می‌مانند و دیگر به کار نمی‌آیند؛ می‌توانی پیش از `seed:catalog` آن پوشه را خالی کنی.
-
-بعد دامنه‌ی خود فروشگاه را بخر، آدرس‌ها را در nginx و env عوض کن، و پشتیبان‌گیری بیرون از سرور را (قدم ۹) راه بینداز.
-
-در آخر این را اجرا کن. همه‌ی موارد بالا را یکی‌یکی بررسی می‌کند: تنظیمات، پشتیبان‌ها و تازگی‌شان، حساب‌های دمو و HTTPS. تا وقتی خطی با `[FAIL]` در خروجی هست، سفارش واقعی نگیر:
-
-```bash
-sudo bash /srv/maraton-parts/deploy/scripts/launch-check.sh
-```
-
-یک خرید واقعی با مبلغ کم هم انجام بده و بعد از پنل لغوش کن. فقط این کار ثابت می‌کند که درگاه واقعی، پیامک و بازگشت پول به کیف پول از اول تا آخر کار می‌کنند.
+اگر روزی این پروژه فقط به‌عنوان دمو بالا باشد (حساب‌های `09120000001` تا `09120000004` با رمز `Passw0rd1`)، `reset-demo.sh` همه‌چیز را پاک می‌کند و داده‌ی ساختگی می‌ریزد. فقط با `DEMO_MODE=true` و بدون فایل `/etc/maraton-parts/keep-data` اجرا می‌شود. **هیچ‌وقت آن را روی سروری که کارفرما با آن کار می‌کند فعال نکن.**

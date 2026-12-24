@@ -33,6 +33,13 @@ const xml = (value: string) =>
             : '&quot;',
   );
 
+// Uploaded pictures are stored with the API's public address; the ones the
+// storefront ships are paths on the store itself.
+export const absoluteUrl = (url: string, site: string): string =>
+  /^https?:\/\//.test(url)
+    ? url
+    : `${site}${url.startsWith('/') ? '' : '/'}${url}`;
+
 const day = (date: Date | string | null | undefined): string | null => {
   if (!date) return null;
   const parsed = new Date(date);
@@ -150,10 +157,10 @@ export class SeoService {
       'Disallow: /register',
       'Disallow: /forgot-password',
       'Disallow: /favorites',
-      // Filtered and sorted copies of the listing are endless; the plain
-      // category pages are in the sitemap.
-      'Disallow: /*?*sort=',
-      'Disallow: /*?*search=',
+      // Filtered, sorted and searched copies of the listing are left
+      // crawlable on purpose: each one names the plain listing as its
+      // canonical address (or says noindex), which a search engine can only
+      // read if it may open the page.
       '',
       `Sitemap: ${site}/sitemap.xml`,
       '',
@@ -170,46 +177,81 @@ export class SeoService {
       return cached.body;
     }
 
-    const [products, categories] = await Promise.all([
+    const [products, categories, filed] = await Promise.all([
       this.products.find({
         where: { is_published: true },
-        select: { id: true, slug: true, updated_at: true },
+        select: {
+          id: true,
+          slug: true,
+          updated_at: true,
+          images: { id: true, url: true, order: true },
+          brand: { id: true },
+        },
+        relations: { images: true, brand: true },
+        order: { id: 'ASC', images: { order: 'ASC' } },
+      }),
+      this.categories.find({
+        select: { id: true, parent: { id: true } },
+        relations: { parent: true },
         order: { id: 'ASC' },
       }),
-      this.categories.find({ select: { id: true }, order: { id: 'ASC' } }),
+      this.products
+        .createQueryBuilder('product')
+        .innerJoin('product.categories', 'category')
+        .where('product.is_published = TRUE')
+        .select('DISTINCT category.id', 'id')
+        .getRawMany<{ id: number }>(),
     ]);
+
+    // Only categories with something in them, their subcategories included:
+    // an empty listing is a page a search engine marks the shop down for.
+    const parentOf = new Map(
+      categories.map((category) => [category.id, category.parent?.id]),
+    );
+    const stocked = new Set<number>();
+    for (const row of filed) {
+      let id: number | undefined = Number(row.id);
+      while (id !== undefined && !stocked.has(id)) {
+        stocked.add(id);
+        id = parentOf.get(id);
+      }
+    }
+    const brandIds = [
+      ...new Set(products.flatMap((p) => (p.brand ? [p.brand.id] : []))),
+    ].sort((a, b) => a - b);
 
     const urls: Array<{
       loc: string;
       lastmod?: string | null;
-      priority: string;
+      images?: string[];
     }> = [
-      { loc: `${site}/`, priority: '1.0' },
-      { loc: `${site}/products`, priority: '0.9' },
-      ...categories.map((category) => ({
-        loc: `${site}/products?categoryId=${category.id}`,
-        priority: '0.8',
-      })),
+      { loc: `${site}/` },
+      { loc: `${site}/products` },
+      ...categories
+        .filter((category) => stocked.has(category.id))
+        .map((category) => ({
+          loc: `${site}/products?categoryId=${category.id}`,
+        })),
+      ...brandIds.map((id) => ({ loc: `${site}/products?brandId=${id}` })),
       ...products.map((product) => ({
         loc: `${site}/product/${encodeURIComponent(product.slug)}`,
         lastmod: day(product.updated_at),
-        priority: '0.7',
+        images: (product.images ?? []).map((image) =>
+          absoluteUrl(image.url, site),
+        ),
       })),
       ...(['contact', 'terms', 'privacy', 'return-policy'] as const).map(
-        (key) => ({
-          loc: `${site}${SEO_PAGES[key].path}`,
-          priority: '0.3',
-        }),
+        (key) => ({ loc: `${site}${SEO_PAGES[key].path}` }),
       ),
     ];
 
     const body =
       '<?xml version="1.0" encoding="UTF-8"?>\n' +
-      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n' +
       urls
         .map(
           (url) =>
-            `  <url><loc>${xml(url.loc)}</loc>${url.lastmod ? `<lastmod>${url.lastmod}</lastmod>` : ''}<priority>${url.priority}</priority></url>`,
+            `  <url><loc>${xml(url.loc)}</loc>${url.lastmod ? `<lastmod>${url.lastmod}</lastmod>` : ''}${(url.images ?? []).map((image) => `<image:image><image:loc>${xml(image)}</image:loc></image:image>`).join('')}</url>`,
         )
         .join('\n') +
       '\n</urlset>\n';

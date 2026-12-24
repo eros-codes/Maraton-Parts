@@ -34,6 +34,7 @@ import {
 } from '../lib/format';
 import { useCatalog } from '../context/CatalogContext';
 import { useInView } from '../lib/useInView';
+import { peekPreloaded } from '../lib/preloaded';
 import { summary, usePageTitle } from '../lib/usePageTitle';
 import ProductCard from '../components/product/ProductCard';
 import {
@@ -60,12 +61,13 @@ export default function ProductDetail() {
   const { shop } = useCatalog();
   const toast = useToast();
 
-  const [product, setProduct] = useState(null);
+  const path = /^\d+$/.test(slug) ? `/products/${slug}` : `/products/slug/${slug}`;
+  const [product, setProduct] = useState(() => peekPreloaded(path) ?? null);
   const [related, setRelated] = useState([]);
   // Articles the panel linked to this product or its categories.
   const [articles, setArticles] = useState([]);
   const [comments, setComments] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !peekPreloaded(path));
   const [quantity, setQuantity] = useState(1);
   const [activeImage, setActiveImage] = useState(0);
   const [adding, setAdding] = useState(false);
@@ -77,12 +79,10 @@ export default function ProductDetail() {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    if (!peekPreloaded(path)) setLoading(true);
     setQuantity(1);
     setActiveImage(0);
     setArticles([]);
-
-    const path = /^\d+$/.test(slug) ? `/products/${slug}` : `/products/slug/${slug}`;
 
     api
       .get(path)
@@ -112,7 +112,7 @@ export default function ProductDetail() {
     return () => {
       cancelled = true;
     };
-  }, [slug]);
+  }, [path]);
 
   // A product is one thing with one price and one stock count: a second
   // colour or capacity is a product of its own, with its own page.
@@ -135,13 +135,15 @@ export default function ProductDetail() {
   const wholesale = useWholesalePrices(wholesaleIds).get(Number(product?.id));
   const partnerPrice = wholesale ? wholesaleUnitPrice(price, wholesale.minQty, wholesale) : null;
 
-  usePageTitle(product?.title, {
+  usePageTitle(product?.title ?? 'صفحه پیدا نشد', {
     // Set in the panel's product editor; else the title and the start of
     // the description.
     fullTitle: product?.meta_title || undefined,
     description: product
       ? product.meta_description || summary(product.description)
       : undefined,
+    canonical: product ? `/product/${encodeURIComponent(product.slug)}` : undefined,
+    pending: loading,
   });
 
   // Never more than is on the shelf: eight picked of something that has
@@ -255,6 +257,7 @@ export default function ProductDetail() {
                 // Full width on a phone, about half the page on a wide screen.
                 sizes="(max-width: 900px) 100vw, 640px"
                 alt={product.title}
+                fetchPriority="high"
               />
             ) : (
               <span className="muted">
@@ -290,6 +293,7 @@ export default function ProductDetail() {
                     className="gallery-thumb"
                     data-active={index === activeImage}
                     onClick={() => setActiveImage(index)}
+                    aria-label={`تصویر ${toPersianDigits(index + 1)} از ${product.title}`}
                   >
                     <img src={imageAt(item.image, 200)} alt="" loading="lazy" />
                   </button>
@@ -429,19 +433,8 @@ export default function ProductDetail() {
       </div>
 
       {/* One after another, in the order a shopper reads them: what it is,
-          the details, then what other buyers thought. */}
+          the specs first, then the write-up, then what other buyers thought. */}
       <section className="section pdp-details">
-        <div className="pdp-detail">
-          <div className="section-head">
-            <h2 className="section-title">توضیحات</h2>
-          </div>
-          <div className="card card-pad">
-            <p style={{ lineHeight: 2.1, whiteSpace: 'pre-line' }}>
-              {product.description || 'توضیحی برای این کالا ثبت نشده است.'}
-            </p>
-          </div>
-        </div>
-
         <div className="pdp-detail">
           <div className="section-head">
             <h2 className="section-title">مشخصات</h2>
@@ -478,6 +471,17 @@ export default function ProductDetail() {
           </div>
         </div>
 
+        <div className="pdp-detail">
+          <div className="section-head">
+            <h2 className="section-title">توضیحات</h2>
+          </div>
+          <div className="card card-pad">
+            <p style={{ lineHeight: 2.1, whiteSpace: 'pre-line' }}>
+              {product.description || 'توضیحی برای این کالا ثبت نشده است.'}
+            </p>
+          </div>
+        </div>
+
         <div className="pdp-detail" id="reviews">
           <div className="section-head">
             <h2 className="section-title">
@@ -491,7 +495,7 @@ export default function ProductDetail() {
                 <form onSubmit={submitComment} className="stack" style={{ marginBottom: 20 }}>
                   <div className="row" style={{ gap: 10 }}>
                     <span className="small strong">امتیاز شما:</span>
-                    <select name="rate" className="select" style={{ width: 120 }} defaultValue="5">
+                    <select aria-label="امتیاز شما" name="rate" className="select" style={{ width: 120 }} defaultValue="5">
                       {[5, 4, 3, 2, 1].map((value) => (
                         <option key={value} value={value}>
                           {toPersianDigits(value)} ستاره
@@ -511,7 +515,7 @@ export default function ProductDetail() {
                 </form>
               ) : (
                 <p className="small muted">
-                  برای ثبت نظر ابتدا <Link to="/login" style={{ color: 'var(--brand-600)' }}>وارد شوید</Link>.
+                  برای ثبت نظر ابتدا <Link to="/login" className="text-link">وارد شوید</Link>.
                 </p>
               )}
 

@@ -2,13 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import ArticlesShelf from '../components/ArticlesShelf';
 import {
+  BallBearingIcon,
+  RollerBearingIcon,
+  TimingBeltIcon,
+} from '../components/icons/CategoryIcons';
+import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
   Car,
   Cog,
   Disc3,
-  Factory,
   Headphones,
   RotateCcw,
   CreditCard,
@@ -18,6 +22,7 @@ import {
   Package,
 } from 'lucide-react';
 import { api, buildQuery } from '../lib/api';
+import { peekPreloaded } from '../lib/preloaded';
 import { usePageTitle } from '../lib/usePageTitle';
 import { useCatalog } from '../context/CatalogContext';
 import { BANNER_TINTS, isInternalLink, useBanners } from '../lib/content';
@@ -94,12 +99,21 @@ function SlideLink({ to, children }) {
   );
 }
 
+// The drawn icons carry more detail than the line icons beside them, so they
+// are shown a little larger and with a heavier line to look the same weight.
+const drawn = (Icon) => {
+  const Tile = ({ size = 24, ...rest }) => (
+    <Icon size={Math.round(size * 1.5)} strokeWidth={3.2} {...rest} />
+  );
+  return Tile;
+};
+
 // A tile's icon by its category; anything else takes one from the list.
 const TILE_ICON_BY_SLUG = {
-  'bearings-passenger': Disc3,
+  'bearings-passenger': drawn(BallBearingIcon),
   'bearings-heavy': Truck,
-  'bearings-industrial': Factory,
-  'timing-belts': Cog,
+  'bearings-industrial': drawn(RollerBearingIcon),
+  'timing-belts': drawn(TimingBeltIcon),
   'by-car': Car,
 };
 const TILE_ICONS = [Wrench, Package, Disc3, Cog];
@@ -113,18 +127,29 @@ const trustBadges = (returnDays) =>
   ].filter((item) => item.title);
 
 function useProducts(query) {
-  const [state, setState] = useState({ items: [], loading: true, failed: false });
   const key = useMemo(() => buildQuery(query), [query]);
+  const [state, setState] = useState(() => {
+    const preloaded = peekPreloaded(`/products${key}`);
+    return { items: preloaded?.items ?? [], loading: !preloaded, failed: false };
+  });
 
   useEffect(() => {
     let cancelled = false;
-    setState((current) => ({ ...current, loading: true }));
+    if (!peekPreloaded(`/products${key}`)) {
+      setState((current) => ({ ...current, loading: true }));
+    }
 
     api
       .get(`/products${key}`)
       .then((data) => {
         if (cancelled) return;
-        setState({ items: data?.items ?? [], loading: false, failed: false });
+        const items = data?.items ?? [];
+        setState((current) =>
+          // What the server sent with the page: nothing to draw again.
+          current.items === items && !current.loading
+            ? current
+            : { items, loading: false, failed: false },
+        );
       })
       .catch(() => {
         // A failed request is not an empty shop. Collapsing the two left the
@@ -173,8 +198,29 @@ function Row({ title, icon, link, products, loading, failed }) {
   );
 }
 
+const isPhone = () => window.matchMedia?.('(max-width: 760px)').matches ?? false;
+
+// Counts from `first` to `count`, one step each time the browser has nothing more
+// urgent to do. The rows of products are drawn this way: all at once,
+// they kept a phone from answering a tap while the page was opening.
+function useSteps(first, count) {
+  const [step, setStep] = useState(first);
+  useEffect(() => {
+    if (step >= count) return undefined;
+    const next = () => setStep(step + 1);
+    // Safari has no requestIdleCallback.
+    if (typeof requestIdleCallback !== 'function') {
+      const timer = setTimeout(next, 60);
+      return () => clearTimeout(timer);
+    }
+    const handle = requestIdleCallback(next, { timeout: 400 });
+    return () => cancelIdleCallback(handle);
+  }, [step, count]);
+  return step;
+}
+
 export default function Home() {
-  usePageTitle(null, { seoKey: 'home' });
+  usePageTitle(null, { seoKey: 'home', canonical: '/' });
   const { categories, brands, shop } = useCatalog();
   const [slide, setSlide] = useState(0);
   // Image URLs that failed to load. Kept as state rather than hiding the
@@ -182,6 +228,9 @@ export default function Home() {
   // arrived, and a hidden element never came back once they did.
   const [broken, setBroken] = useState({});
   const touchStart = useRef(null);
+  // On a phone the hero and the categories fill the screen; on anything wider
+  // the first row shows too, so it is there from the start.
+  const rowsDrawn = useSteps(isPhone() ? 0 : 1, 4);
 
   const bestSellers = useProducts({
     sortBy: 'best_selling',
@@ -223,6 +272,8 @@ export default function Home() {
 
   return (
     <div className="container page">
+      {/* The slides change; what the page is does not. */}
+      <h1 className="sr-only">ماراتون پارتز، فروشگاه اینترنتی تسمه تایم و بلبرینگ</h1>
       {banners.loading ? (
         <section className="hero hero-loading" aria-hidden="true" style={{ background: BANNER_TINTS.cream }} />
       ) : slideCount === 0 ? null : (
@@ -245,10 +296,10 @@ export default function Home() {
         }}
       >
         {SLIDES.map((item, index) => (
-          <div className="hero-slide" key={item.key} data-active={index === slide}>
+          <div className="hero-slide" key={item.key} data-active={index === slide} inert={index === slide ? undefined : ''}>
             <div>
               {item.eyebrow ? <div className="hero-eyebrow">{item.eyebrow}</div> : null}
-              <h1 className="hero-title">{item.title}</h1>
+              <h2 className="hero-title">{item.title}</h2>
               {item.sub ? <p className="hero-sub">{item.sub}</p> : null}
               {item.cta && item.to ? (
                 <SlideLink to={item.to}>
@@ -268,6 +319,12 @@ export default function Home() {
                     key={src}
                     src={src}
                     alt=""
+                    width="600"
+                    height="450"
+                    // The first slide is the page's largest picture.
+                    fetchPriority={index === 0 ? 'high' : 'low'}
+                    loading={index === 0 ? 'eager' : 'lazy'}
+                    decoding="async"
                     onError={() => setBroken((current) => ({ ...current, [src]: true }))}
                   />
                 ) : (
@@ -345,6 +402,7 @@ export default function Home() {
         ))}
       </div>
 
+      {rowsDrawn >= 1 ? (
       <Row
         title="پرفروش‌ترین‌ها"
         link="/products?sortBy=best_selling"
@@ -352,7 +410,9 @@ export default function Home() {
         loading={bestSellers.loading}
           failed={bestSellers.failed}
       />
+      ) : null}
 
+      {rowsDrawn >= 2 ? (
       <Row
         title="پیشنهاد ویژه"
         link="/products?onSale=true"
@@ -360,7 +420,9 @@ export default function Home() {
         loading={onSale.loading}
           failed={onSale.failed}
       />
+      ) : null}
 
+      {rowsDrawn >= 3 ? (
       <Row
         title="جدیدترین‌ها"
         link="/products?sortBy=created_at"
@@ -368,8 +430,9 @@ export default function Home() {
         loading={newest.loading}
           failed={newest.failed}
       />
+      ) : null}
 
-      {brands.length > 0 ? (
+      {rowsDrawn >= 4 && brands.length > 0 ? (
         <section className="section">
           <div className="section-head">
             <h2 className="section-title">برندها</h2>
@@ -394,7 +457,7 @@ export default function Home() {
         </section>
       ) : null}
 
-      <ArticlesShelf />
+      {rowsDrawn >= 4 ? <ArticlesShelf /> : null}
     </div>
   );
 }

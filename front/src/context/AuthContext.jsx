@@ -10,6 +10,7 @@ import {
 import {
   api,
   getAccessToken,
+  mayHaveSession,
   onSessionLost,
   onTokenChange,
   setAccessToken,
@@ -64,7 +65,7 @@ export function AuthProvider({ children }) {
 
     (async () => {
       let identity = readToken(getAccessToken());
-      if (!identity) {
+      if (!identity && mayHaveSession()) {
         // No usable token, but the refresh cookie may still be good -
         // this is what keeps someone signed in across a browser restart.
         try {

@@ -26,6 +26,8 @@ import {
 import userRoleEnum from '../users/enums/userRoleEnum';
 import { ParseIdPipe } from '../common/pipes/parse-id.pipe';
 import { ApiTags } from '@nestjs/swagger';
+import { RequiresConfirmation } from '../common/security/admin-confirmation';
+import ReturnStatusEnum from './enums/return-status.enum';
 
 @UseGuards(JwtAuthGuard)
 @ApiTags('Returns')
@@ -69,6 +71,12 @@ export class ReturnsController {
     return { data: request, message: 'Return Request Found' };
   }
 
+  // The step that puts money in a wallet.
+  @RequiresConfirmation(
+    (request) =>
+      String((request.body as { status?: unknown })?.status) ===
+      String(ReturnStatusEnum.Refunded),
+  )
   @UseGuards(RolesGuard)
   @Roles(userRoleEnum.AdminUser)
   @Patch(':id/status')

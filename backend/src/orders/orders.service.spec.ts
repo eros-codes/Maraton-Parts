@@ -127,6 +127,8 @@ describe('OrdersService', () => {
     const mockManager = {
       query: jest.fn().mockResolvedValue([]),
       find: jest.fn().mockResolvedValue([]),
+      // lockUserRow
+      findOne: jest.fn().mockResolvedValue({ id: 7 }),
       getRepository: jest.fn((entity) => {
         if (entity === BasketItem) return basketRepo;
         if (entity === User) return userRepo;
@@ -139,7 +141,9 @@ describe('OrdersService', () => {
     };
 
     const mockDataSource = {
-      transaction: jest.fn((cb: any) => cb(mockManager)),
+      transaction: jest.fn((...args: any[]) =>
+        args[args.length - 1](mockManager),
+      ),
       manager: mockManager,
     };
 
@@ -415,101 +419,6 @@ describe('OrdersService', () => {
       expect(catalogCache.invalidate).toHaveBeenCalledWith(
         CatalogCacheScope.Products,
       );
-    });
-
-    it('edits items on product rows locked in one ascending-id read, returning the old reservation first', async () => {
-      orderRepo.findOne.mockResolvedValue({
-        id: 1,
-        status: OrderStatusEnum.Pending,
-        items: [{ quantity: 2, product: { id: 2 } }],
-      });
-      const productA = {
-        id: 1,
-        title: 'A',
-        is_published: true,
-        price: 100,
-        stock: 5,
-        effectivePrice: () => 100,
-      };
-      const productB = {
-        id: 2,
-        title: 'B',
-        is_published: true,
-        price: 50,
-        stock: 3,
-        effectivePrice: () => 50,
-      };
-      productRepo.find.mockResolvedValue([productA, productB]);
-
-      await service.update(1, {
-        items: [
-          { productId: 2, quantity: 4 },
-          { productId: 1, quantity: 1 },
-        ],
-      });
-
-      const lockQuery = productRepo.find.mock.calls[0][0];
-      expect(lockQuery.lock).toEqual({ mode: 'pessimistic_write' });
-      expect(lockQuery.withDeleted).toBe(true);
-      // B: 3 on the shelf + the 2 this order held - the 4 it now wants.
-      expect(productRepo.update).toHaveBeenCalledWith({ id: 2 }, { stock: 1 });
-      expect(productRepo.update).toHaveBeenCalledWith({ id: 1 }, { stock: 4 });
-      expect(catalogCache.invalidate).toHaveBeenCalledWith(
-        CatalogCacheScope.Products,
-      );
-    });
-
-    it('refuses to put a soft-deleted product into an edited order', async () => {
-      orderRepo.findOne.mockResolvedValue({
-        id: 1,
-        status: OrderStatusEnum.Pending,
-        items: [],
-      });
-      productRepo.find.mockResolvedValue([
-        {
-          id: 1,
-          title: 'Gone',
-          is_published: true,
-          price: 10,
-          stock: 9,
-          deleted_at: new Date(),
-        },
-      ]);
-
-      await expect(
-        service.update(1, { items: [{ productId: 1, quantity: 1 }] } as any),
-      ).rejects.toThrow(BadRequestException);
-      expect(productRepo.save).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('update - lifecycle restriction', () => {
-    it('rejects modifying a non-Pending order', async () => {
-      orderRepo.findOne.mockResolvedValue({
-        id: 1,
-        status: OrderStatusEnum.Paid,
-        items: [],
-      });
-
-      await expect(
-        service.update(1, { items: [{ productId: 1, quantity: 1 }] } as any),
-      ).rejects.toMatchObject({ code: ErrorCodes.ORDER_NOT_EDITABLE });
-      expect(productRepo.save).not.toHaveBeenCalled();
-    });
-
-    it('allows modifying a Pending order', async () => {
-      orderRepo.findOne.mockResolvedValue({
-        id: 1,
-        status: OrderStatusEnum.Pending,
-        items: [],
-      });
-      productRepo.find.mockResolvedValue([{ ...product }]);
-
-      await service.update(1, {
-        items: [{ productId: 1, quantity: 1 }],
-      });
-
-      expect(orderRepo.save).toHaveBeenCalled();
     });
   });
 
@@ -845,11 +754,14 @@ describe('OrdersService', () => {
     });
 
     it('caps how many unpaid payment sessions one user can hold', async () => {
+      userRepo.findOneBy.mockResolvedValue({ id: 7 });
+      addressRepo.findOne.mockResolvedValue(address);
+      productRepo.find.mockResolvedValue([{ ...product }]);
       orderRepo.count.mockResolvedValue(3);
 
       await expect(
         service.create(7, zarinpalDto as any, 'idem-key-0004'),
-      ).rejects.toThrow(ConflictException);
+      ).rejects.toMatchObject({ code: ErrorCodes.TOO_MANY_OPEN_ORDERS });
       expect(orderRepo.save).not.toHaveBeenCalled();
     });
   });
@@ -913,52 +825,6 @@ describe('OrdersService', () => {
         { id: 1 },
         expect.objectContaining({ status: OrderStatusEnum.Cancelled }),
       );
-    });
-  });
-
-  describe('update - immutable once a payment session exists', () => {
-    it('refuses to edit an order that already has an Authority', async () => {
-      orderRepo.findOne.mockResolvedValue({
-        id: 1,
-        status: OrderStatusEnum.Pending,
-        zarinpalAuthority: 'A-100',
-        user: { id: 7 },
-        items: [],
-      });
-
-      await expect(
-        service.update(1, { items: [{ productId: 1, quantity: 1 }] } as any),
-      ).rejects.toMatchObject({ code: ErrorCodes.ORDER_NOT_EDITABLE });
-      expect(productRepo.save).not.toHaveBeenCalled();
-    });
-
-    it('re-prices the discount after the items change', async () => {
-      orderRepo.findOne.mockResolvedValue({
-        id: 1,
-        status: OrderStatusEnum.Pending,
-        user: { id: 7 },
-        items: [],
-        discount: { id: 3 },
-      });
-      productRepo.find.mockResolvedValue([
-        {
-          id: 1,
-          title: 'A',
-          is_published: true,
-          price: 100,
-          stock: 9,
-          effectivePrice: () => 100,
-        },
-      ]);
-      discountCodesService.findWithScope.mockResolvedValue({ id: 3 });
-      discountCodesService.computeAmount.mockReturnValue(20);
-
-      await service.update(1, {
-        items: [{ productId: 1, quantity: 2 }],
-      });
-
-      const saved = orderRepo.save.mock.calls[0][0];
-      expect(saved.total_price).toBe(180);
     });
   });
 

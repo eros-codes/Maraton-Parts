@@ -86,6 +86,7 @@ export default function Header() {
           <Link
             className="header-action"
             to={isAuthenticated ? '/account' : '/login'}
+            aria-label={isAuthenticated ? (user?.display_name ?? 'حساب من') : 'ورود / ثبت‌نام'}
           >
             {isAuthenticated ? <User size={20} /> : <LogIn size={20} />}
             <span>{isAuthenticated ? (user?.display_name ?? 'حساب من') : 'ورود / ثبت‌نام'}</span>
@@ -94,13 +95,14 @@ export default function Header() {
           <Link
             className="header-action"
             to={isAuthenticated ? '/account/favorites' : '/favorites'}
+            aria-label={wishCount > 0 ? `${toPersianDigits(wishCount)} علاقه‌مندی‌ها` : 'علاقه‌مندی‌ها'}
           >
             <Heart size={20} />
             {wishCount > 0 ? <span className="count">{toPersianDigits(wishCount)}</span> : null}
             <span>علاقه‌مندی‌ها</span>
           </Link>
 
-          <Link className="header-action" to="/cart">
+          <Link className="header-action" to="/cart" aria-label={count > 0 ? `${toPersianDigits(count)} سبد خرید` : 'سبد خرید'}>
             <ShoppingCart size={20} />
             {count > 0 ? <span className="count">{toPersianDigits(count)}</span> : null}
             <span>سبد خرید</span>

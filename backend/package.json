@@ -28,7 +28,8 @@
     "seed:catalog": "ts-node -P tsconfig.json -r tsconfig-paths/register src/seeds/seed-catalog.ts",
     "seed:mock": "ts-node -P tsconfig.json -r tsconfig-paths/register src/seeds/seed-mock.ts",
     "seed:demo": "npm run seed:catalog -- --fresh && npm run seed:mock",
-    "images:optimize": "ts-node -P tsconfig.json -r tsconfig-paths/register src/maintenance/optimize-images.ts"
+    "images:optimize": "ts-node -P tsconfig.json -r tsconfig-paths/register src/maintenance/optimize-images.ts",
+    "demo:remove": "ts-node -P tsconfig.json -r tsconfig-paths/register src/maintenance/remove-demo-data.cli.ts"
   },
   "dependencies": {
     "@nestjs/cache-manager": "^3.0.1",

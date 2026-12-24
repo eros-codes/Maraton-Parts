@@ -5,11 +5,10 @@ import {
   IsString,
   Matches,
   MaxLength,
-  MinLength,
 } from 'class-validator';
 import userRoleEnum from '../enums/userRoleEnum';
 import { NormalizeDigits } from '../../common/validation/normalize';
-import { PASSWORD_MAX_LENGTH } from '../../common/constants/limits';
+import { IsNewPassword } from '../../common/validation/password';
 
 export class CreateUserDto {
   @IsNotEmpty({ message: "Mobile number can't be empty" })
@@ -28,14 +27,7 @@ export class CreateUserDto {
   display_name!: string;
 
   @IsNotEmpty({ message: "Password can't be empty" })
-  @IsString({ message: 'Password should be a string' })
-  @MinLength(8, { message: 'Password must be at least 8 characters' })
-  @MaxLength(PASSWORD_MAX_LENGTH, {
-    message: `Password must be at most ${PASSWORD_MAX_LENGTH} characters`,
-  })
-  @Matches(/^(?=.*[A-Za-z])(?=.*\d).+$/, {
-    message: 'Password must contain at least one letter and one number',
-  })
+  @IsNewPassword()
   password!: string;
 
   @IsEnum(userRoleEnum)

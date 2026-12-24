@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { EntityManager, In, Repository } from 'typeorm';
 import { ShippingMethod } from './entities/shipping-method.entity';
 import { ShippingZone } from './entities/shipping-zone.entity';
 import { ShippingRate } from './entities/shipping-rate.entity';
@@ -223,8 +223,17 @@ export class ShippingService {
     await this.ratesRepository.softDelete({ id: rateId });
   }
 
-  async resolveZone(province: string): Promise<ShippingZone | null> {
-    const zones = await this.zonesRepository.find({ order: { id: 'ASC' } });
+  // `manager`: the transaction this is part of, if any. Asked on a connection
+  // of its own, every checkout held one and waited for a second - ten at once
+  // took the whole pool, and the shop stood still.
+  async resolveZone(
+    province: string,
+    manager?: EntityManager,
+  ): Promise<ShippingZone | null> {
+    const repository = manager
+      ? manager.getRepository(ShippingZone)
+      : this.zonesRepository;
+    const zones = await repository.find({ order: { id: 'ASC' } });
     // The province is typed by the customer. Arabic keyboards give ي/ك
     // where the zone list has ی/ک, and spacing varies ("آذربایجان شرقی"
     // with a half-space) - compared raw, those fell through to the default
@@ -242,11 +251,15 @@ export class ShippingService {
     province: string,
     weightGrams: number,
     goodsTotal: number,
+    manager?: EntityManager,
   ): Promise<ShippingOption[]> {
-    const zone = await this.resolveZone(province);
+    const zone = await this.resolveZone(province, manager);
     if (!zone) return [];
 
-    const rates = await this.ratesRepository.find({
+    const repository = manager
+      ? manager.getRepository(ShippingRate)
+      : this.ratesRepository;
+    const rates = await repository.find({
       where: { zone: { id: zone.id }, is_active: true },
       relations: { method: true },
     });
@@ -297,11 +310,13 @@ export class ShippingService {
     weightGrams: number;
     goodsTotal: number;
     methodId?: number;
+    manager?: EntityManager;
   }): Promise<ShippingOption | null> {
     const options = await this.quote(
       params.province,
       params.weightGrams,
       params.goodsTotal,
+      params.manager,
     );
     if (options.length === 0) {
       if (params.methodId) {

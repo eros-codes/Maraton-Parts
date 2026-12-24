@@ -6,7 +6,7 @@
 # delete products or place orders. This wipes all of it and starts again.
 set -euo pipefail
 
-APP_DIR=/srv/maraton-parts
+APP_DIR=/srv/maraton-parts/current
 ENV_FILE=/etc/maraton-parts/backend.env
 APP_USER=maratonparts
 
@@ -22,6 +22,13 @@ set +a
 if [[ ${DEMO_MODE:-} != "true" ]]; then
   echo "Refusing to reset: DEMO_MODE is not true in $ENV_FILE." >&2
   echo "This would wipe a real shop's orders and customers." >&2
+  exit 1
+fi
+
+# Left by `maraton clean-demo`: from then on the products in here are the
+# shop's own, whatever the timer or DEMO_MODE says.
+if [[ -e /etc/maraton-parts/keep-data ]]; then
+  echo "Refusing to reset: /etc/maraton-parts/keep-data says this shop's data is real." >&2
   exit 1
 fi
 

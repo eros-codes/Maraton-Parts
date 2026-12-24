@@ -24,6 +24,7 @@ import {
   CurrentUserPayload,
 } from '../auth/decorators/current-user.decorator';
 import { ParseIdPipe } from '../common/pipes/parse-id.pipe';
+import { RequiresConfirmation } from '../common/security/admin-confirmation';
 import { ApiTags } from '@nestjs/swagger';
 import { PartnerRequestDto, ReviewPartnerDto } from './dto/partner.dto';
 
@@ -32,6 +33,12 @@ import { PartnerRequestDto, ReviewPartnerDto } from './dto/partner.dto';
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
+  // A customer who ordered by phone is everyday work; another admin is not.
+  @RequiresConfirmation(
+    (request) =>
+      ((request.body as { role?: unknown })?.role ??
+        userRoleEnum.NormalUser) !== userRoleEnum.NormalUser,
+  )
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(userRoleEnum.AdminUser)
   @Post()
@@ -99,6 +106,14 @@ export class UsersController {
     return { data: foundUser, message: 'User Found' };
   }
 
+  // Setting a password here - an admin's own included - is a way to keep an
+  // account, so it is confirmed. Changing a name is not.
+  @RequiresConfirmation(
+    (request) =>
+      (request.body as { password?: unknown })?.password !== undefined &&
+      (request.user as CurrentUserPayload | undefined)?.role ===
+        userRoleEnum.AdminUser,
+  )
   @UseGuards(JwtAuthGuard)
   @Patch(':id')
   async update(
@@ -122,10 +137,14 @@ export class UsersController {
         'Change your own password through PATCH /auth/password - it asks for your current password',
       );
     }
-    const updatedUser = await this.usersService.update(id, updateUserDto);
+    const updatedUser = await this.usersService.update(id, updateUserDto, {
+      userId: currentUser.userId,
+      label: currentUser.mobile ?? null,
+    });
     return { data: updatedUser, message: 'User Updated Successfully' };
   }
 
+  @RequiresConfirmation()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(userRoleEnum.AdminUser)
   @Patch(':id/role')
@@ -142,6 +161,11 @@ export class UsersController {
     return { data: updatedUser, message: 'User role updated successfully' };
   }
 
+  @RequiresConfirmation(
+    (request) =>
+      (request.user as CurrentUserPayload | undefined)?.role ===
+      userRoleEnum.AdminUser,
+  )
   @UseGuards(JwtAuthGuard)
   @Delete(':id')
   async remove(
@@ -153,7 +177,10 @@ export class UsersController {
     if (!isOwner && !isAdmin) {
       throw new ForbiddenException('You can only delete your own profile');
     }
-    await this.usersService.remove(id);
+    await this.usersService.remove(id, {
+      userId: currentUser.userId,
+      label: currentUser.mobile ?? null,
+    });
     return { message: 'User Deleted Successfully' };
   }
 }

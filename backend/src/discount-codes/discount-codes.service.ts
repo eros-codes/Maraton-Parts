@@ -109,14 +109,6 @@ export class DiscountCodesService {
     return { items, total, page, limit, totalPages: Math.ceil(total / limit) };
   }
 
-  async findWithScope(id: number): Promise<DiscountCode | null> {
-    return this.discountCodeRepository.findOne({
-      where: { id },
-      relations: { products: true, categories: true },
-      withDeleted: true,
-    });
-  }
-
   async findOne(id: number): Promise<DiscountCode> {
     const discountCode = await this.discountCodeRepository.findOneBy({ id });
     if (!discountCode) {
@@ -262,7 +254,12 @@ export class DiscountCodesService {
     }
 
     if (discount.per_user_limit) {
-      const used = await this.ordersRepository.count({
+      // In the checkout's own transaction, which holds the code's row: one
+      // customer's orders for it are counted one after the other.
+      const orders = params.manager
+        ? params.manager.getRepository(Order)
+        : this.ordersRepository;
+      const used = await orders.count({
         where: {
           discount: { id: discount.id },
           user: { id: params.userId },
@@ -288,10 +285,7 @@ export class DiscountCodesService {
     return { discount, amount };
   }
 
-  // Separate from the checks above: editing an order re-prices the same
-  // code without re-running "have you used this before" against the order
-  // that is already holding a use.
-  computeAmount(discount: DiscountCode, lines: DiscountLine[]): number {
+  private computeAmount(discount: DiscountCode, lines: DiscountLine[]): number {
     const eligible = this.eligibleTotal(discount, lines);
     if (eligible <= 0) return 0;
 

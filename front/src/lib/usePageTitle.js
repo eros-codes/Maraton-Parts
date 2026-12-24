@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from './api';
+import { peekPreloaded } from './preloaded';
 
 const SHOP = 'ماراتون پارتز';
 const DEFAULT_TITLE = `${SHOP} | تسمه تایم و بلبرینگ`;
@@ -8,7 +9,7 @@ const DEFAULT_DESCRIPTION =
 
 // The titles and descriptions set in the panel (SEO settings) for the
 // fixed pages, fetched once per visit and shared by every page.
-let seoPages = null;
+let seoPages = peekPreloaded('/seo/pages') ?? null;
 let seoRequest = null;
 const listeners = new Set();
 
@@ -37,6 +38,28 @@ function setMeta(selector, attribute, name, content) {
   element.setAttribute('content', content);
 }
 
+// The page's one true address, for search engines.
+function setCanonical(href) {
+  let element = document.head.querySelector('link[rel="canonical"]');
+  if (element?.getAttribute('href') !== href) {
+    // The structured data the server wrote describes the page it opened,
+    // not the one the visitor has moved on to.
+    document.head
+      .querySelectorAll('script[type="application/ld+json"]')
+      .forEach((script) => script.remove());
+  }
+  if (!href) {
+    element?.remove();
+    return;
+  }
+  if (!element) {
+    element = document.createElement('link');
+    element.setAttribute('rel', 'canonical');
+    document.head.appendChild(element);
+  }
+  element.setAttribute('href', href);
+}
+
 // One line, at most ~160 characters: what a search result shows.
 export function summary(text, max = 160) {
   const flat = String(text ?? '')
@@ -55,7 +78,18 @@ export function summary(text, max = 160) {
 // `seoKey` names one of the fixed pages whose title and description can be
 // set in the panel; what is set there wins over what the page passes.
 // `fullTitle` is used as it is, without " | ماراتون پارتز".
-export function usePageTitle(title, { seoKey, description, fullTitle } = {}) {
+// `canonical` is the page's own path ('/products?categoryId=3'). A page
+// without one - the basket, a search, "not found" - is kept out of search
+// results. `pending`: the page does not know yet what it is; leave the head
+// as the server wrote it.
+//
+// The server writes the same into the HTML it sends
+// (backend/src/seo/storefront-page.service.ts); this keeps it right as the
+// visitor moves between pages.
+export function usePageTitle(
+  title,
+  { seoKey, description, fullTitle, canonical, pending = false } = {},
+) {
   const [, refresh] = useState(0);
 
   useEffect(() => {
@@ -72,9 +106,19 @@ export function usePageTitle(title, { seoKey, description, fullTitle } = {}) {
   const finalDescription = configured?.description || description || DEFAULT_DESCRIPTION;
 
   useEffect(() => {
+    if (pending) return;
     document.title = finalTitle;
     setMeta('meta[name="description"]', 'name', 'description', finalDescription);
     setMeta('meta[property="og:title"]', 'property', 'og:title', finalTitle);
     setMeta('meta[property="og:description"]', 'property', 'og:description', finalDescription);
-  }, [finalTitle, finalDescription]);
+    const href = canonical ? `${window.location.origin}${canonical}` : null;
+    setMeta(
+      'meta[name="robots"]',
+      'name',
+      'robots',
+      href ? 'index, follow, max-image-preview:large' : 'noindex, follow',
+    );
+    setCanonical(href);
+    if (href) setMeta('meta[property="og:url"]', 'property', 'og:url', href);
+  }, [finalTitle, finalDescription, canonical, pending]);
 }

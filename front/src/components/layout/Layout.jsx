@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Header from './Header';
 import Footer from './Footer';
@@ -14,7 +14,9 @@ export default function Layout() {
     <>
       <Header />
       <main>
-        <Outlet />
+        <Suspense fallback={<div className="container page" aria-busy="true" />}>
+          <Outlet />
+        </Suspense>
       </main>
       <Footer />
     </>

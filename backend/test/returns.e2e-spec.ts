@@ -2,7 +2,12 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { assertDisposableTestDatabase } from './assert-test-database';
-import { bootApp, createAccount, idempotencyKey } from './shop-helpers';
+import {
+  bootApp,
+  confirmationFor,
+  createAccount,
+  idempotencyKey,
+} from './shop-helpers';
 import userRoleEnum from '../src/users/enums/userRoleEnum';
 
 assertDisposableTestDatabase();
@@ -103,6 +108,7 @@ describe('Returns (e2e)', () => {
     const res = await api()
       .patch(`/returns/${returnId}/status`)
       .set('Authorization', `Bearer ${admin.token}`)
+      .set(await confirmationFor(app, admin.token))
       .send({ status: 'refunded' });
 
     expect(res.status).toBe(400);
@@ -136,6 +142,7 @@ describe('Returns (e2e)', () => {
     const refunded = await api()
       .patch(`/returns/${returnId}/status`)
       .set('Authorization', `Bearer ${admin.token}`)
+      .set(await confirmationFor(app, admin.token))
       .send({ status: 'refunded', restock: true });
     expect(refunded.status).toBe(200);
 
@@ -172,6 +179,7 @@ describe('Returns (e2e)', () => {
     const res = await api()
       .patch(`/returns/${returnId}/status`)
       .set('Authorization', `Bearer ${admin.token}`)
+      .set(await confirmationFor(app, admin.token))
       .send({ status: 'refunded' });
 
     expect(res.status).toBe(400);

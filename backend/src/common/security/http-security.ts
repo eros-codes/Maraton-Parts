@@ -16,7 +16,7 @@ export function isLoopback(address: string | undefined): boolean {
 //   - it came straight from this machine with X-Forwarded-Proto: https
 //     (nginx on the same host, even if TRUST_PROXY was left out), or
 //   - it came straight from this machine with no proxy header at all: a
-//     health check or script on the server itself (deploy.sh does this),
+//     health check or script on the server itself (`maraton update` does this),
 //     which never crossed the network.
 // Anything else - plain HTTP through nginx before certbot ran, or someone
 // reaching port 3000 from outside - is refused with 403. No redirect: the

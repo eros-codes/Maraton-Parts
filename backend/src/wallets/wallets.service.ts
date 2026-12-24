@@ -232,6 +232,18 @@ export class WalletsService {
   }
 
   async confirmCharge(authority: string): Promise<Wallet> {
+    // The gateway is asked before the transaction, not inside it: it may take
+    // ten seconds to answer, and a few slow top-ups used to hold every
+    // connection the shop has. Asking twice is harmless - what is credited is
+    // decided below, under the row's lock.
+    const request = await this.chargeRequestRepository.findOne({
+      where: { authority },
+      select: { id: true, amount: true, status: true },
+    });
+    if (request?.status === 'pending') {
+      await this.zarinpalService.verifyPayment(authority, request.amount);
+    }
+
     return this.dataSource.transaction(async (manager) => {
       const chargeRequests = manager.getRepository(WalletChargeRequest);
       const chargeRequest = await chargeRequests.findOne({
@@ -253,8 +265,6 @@ export class WalletsService {
           'This top-up is already closed and cannot be verified again',
         );
       }
-
-      await this.zarinpalService.verifyPayment(authority, chargeRequest.amount);
 
       return this.withLockedWallet(
         chargeRequest.wallet.id,

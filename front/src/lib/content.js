@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from './api';
+import { peekPreloaded } from './preloaded';
 
 // What the panel edits on the storefront: the hero banners and the
 // articles. Each is read once per page load and shared - the footer and
@@ -20,13 +21,23 @@ function load(path) {
 
 // { items, loading, failed }
 function useContent(path) {
-  const [state, setState] = useState({ items: [], loading: true, failed: false });
+  const [state, setState] = useState(() => {
+    const items = peekPreloaded(path);
+    return Array.isArray(items)
+      ? { items, loading: false, failed: false }
+      : { items: [], loading: true, failed: false };
+  });
   useEffect(() => {
     let cancelled = false;
     load(path)
       .then((items) => {
         if (!cancelled) {
-          setState({ items: Array.isArray(items) ? items : [], loading: false, failed: false });
+          setState((current) =>
+            // What the server sent with the page: nothing to draw again.
+            current.items === items
+              ? current
+              : { items: Array.isArray(items) ? items : [], loading: false, failed: false },
+          );
         }
       })
       .catch(() => {

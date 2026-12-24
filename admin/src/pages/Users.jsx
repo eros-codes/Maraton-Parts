@@ -538,7 +538,7 @@ export default function Users() {
             <Field
               label="رمز عبور"
               error={fieldErrors.of('password')}
-              hint="حداقل ۸ کاراکتر، شامل حرف و عدد؛ به خود شخص بدهید تا عوضش کند"
+              hint="حداقل ۸ کاراکتر، شامل حرف بزرگ، حرف کوچک و عدد؛ به خود شخص بدهید تا عوضش کند"
             >
               <input className="input" name="password" type="password" required />
             </Field>

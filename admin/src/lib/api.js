@@ -27,7 +27,47 @@ export function getAccessToken() {
   return accessToken;
 }
 
+// A few actions (making an admin, setting a password, moving wallet money)
+// want proof that the admin is at the keyboard, not just their session. The
+// API answers CONFIRMATION_REQUIRED; components/ConfirmIdentity.jsx asks for
+// the code, and the request is sent again with what it earned. Kept in
+// memory only, for the few minutes it lasts.
+let confirmation = null;
+let confirmationPromise = null;
+let askForConfirmation = null;
+
+export function onConfirmationNeeded(handler) {
+  askForConfirmation = handler;
+  return () => {
+    if (askForConfirmation === handler) askForConfirmation = null;
+  };
+}
+
+const liveConfirmation = () =>
+  confirmation && confirmation.until > Date.now() ? confirmation.token : null;
+
+async function confirmIdentity() {
+  confirmation = null;
+  confirmationPromise ??= Promise.resolve(askForConfirmation?.()).finally(() => {
+    confirmationPromise = null;
+  });
+  const given = await confirmationPromise;
+  if (!given) {
+    throw new ApiError({
+      status: 403,
+      code: 'CONFIRMATION_CANCELLED',
+      message: 'not confirmed',
+    });
+  }
+  confirmation = {
+    token: given.confirmationToken,
+    // A little early, so it never runs out on the way.
+    until: Date.now() + (given.expiresIn - 10) * 1000,
+  };
+}
+
 export function setAccessToken(token) {
+  if (!token) confirmation = null;
   accessToken = token ?? null;
   try {
     if (token) localStorage.setItem(ACCESS_TOKEN_KEY, token);
@@ -52,6 +92,7 @@ if (typeof window !== 'undefined') {
     // key is null when another tab cleared all of storage.
     if (event.key !== null && event.key !== ACCESS_TOKEN_KEY) return;
     accessToken = readStoredToken() || null;
+    confirmation = null;
     tokenListeners.forEach((listener) => listener(accessToken));
   });
 }
@@ -139,7 +180,7 @@ async function refreshSession() {
 
 export async function request(
   path,
-  { method = 'GET', body, auth = false, headers = {}, retry = true, signal } = {},
+  { method = 'GET', body, auth = false, headers = {}, retry = true, confirm = true, signal } = {},
 ) {
   // Proves the call comes from this app and not from a page on another
   // site: a browser will not attach a custom header cross-origin without a
@@ -151,6 +192,8 @@ export async function request(
   }
   if (auth && accessToken) {
     requestHeaders.Authorization = `Bearer ${accessToken}`;
+    const confirmed = liveConfirmation();
+    if (confirmed) requestHeaders['X-Confirmation'] = confirmed;
   }
 
   let response;
@@ -182,10 +225,15 @@ export async function request(
     // The access token expired mid-session: refresh once and replay.
     try {
       await refreshSession();
-      return request(path, { method, body, auth, headers, retry: false, signal });
+      return request(path, { method, body, auth, headers, retry: false, confirm, signal });
     } catch {
       throw toError(401, payload);
     }
+  }
+
+  if (payload?.code === 'CONFIRMATION_REQUIRED' && auth && confirm) {
+    await confirmIdentity();
+    return request(path, { method, body, auth, headers, retry, confirm: false, signal });
   }
 
   if (!response.ok) {

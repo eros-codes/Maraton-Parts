@@ -20,7 +20,6 @@ import {
 } from 'typeorm';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { QuoteOrderDto } from './dto/quote-order.dto';
-import { UpdateOrderDto } from './dto/update-order.dto';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import { FilterOrderDto } from './dto/filter-order.dto';
 import { Order } from './entities/order.entity';
@@ -62,6 +61,7 @@ import {
   unitPriceFor,
   wholesaleTermsForBuyer,
 } from '../products/utils/wholesale';
+import { lockUserRow } from '../users/utils/lock-user-row';
 import { AppError } from '../common/errors/app-error';
 import { toAsciiDigits } from '../common/validation/normalize';
 import { escapeLikePattern } from '../products/utils/product-search';
@@ -130,6 +130,7 @@ function moneyReceived(order: Order): boolean {
 }
 
 const DEFAULT_COD_MAX_AMOUNT = 20_000_000;
+const DEFAULT_MAX_OPEN_COD_ORDERS = 3;
 
 // An order in one of these has been paid for, so cancelling it has to
 // take its units back out of the sales counter.
@@ -269,6 +270,7 @@ export class OrdersService {
     weightGrams: number;
     shippingMethodId?: number;
     cashOnDelivery?: boolean;
+    manager?: EntityManager;
   }): Promise<{
     items_total: number;
     discount_amount: number;
@@ -289,6 +291,7 @@ export class OrdersService {
       weightGrams: params.weightGrams,
       goodsTotal: discountedGoods,
       methodId: params.shippingMethodId,
+      manager: params.manager,
     });
     const shipping_cost = shipping?.cost ?? 0;
 
@@ -469,11 +472,6 @@ export class OrdersService {
     };
   }
 
-  private applyDiscount(total: number, discount?: DiscountCode | null): number {
-    if (!discount) return total;
-    return Math.round(total - (total * discount.off_percent) / 100);
-  }
-
   // Everything that changes what gets bought or how it is paid. A key
   // reused with a different payload is refused (409) - it used to leave
   // out the shipping method and cash on delivery, so a retry that switched
@@ -532,210 +530,226 @@ export class OrdersService {
       return this.replayExistingOrder(replay, fingerprint);
     }
 
-    if (paymentMethod === PaymentMethodEnum.Zarinpal) {
-      await this.assertOpenSessionLimit(userId);
-    }
-
     let createdOrderId: number;
     try {
-      createdOrderId = await this.dataSource.transaction(async (manager) => {
-        const usersRepo = manager.getRepository(User);
-        const addressesRepo = manager.getRepository(Address);
-        const productsRepo = manager.getRepository(Product);
-        const orderItemsRepo = manager.getRepository(OrderItem);
-        const ordersRepo = manager.getRepository(Order);
+      // READ COMMITTED: what is counted below (this customer's open orders,
+      // their uses of a code) has to include an order that committed while
+      // this one waited for its turn. Under MySQL's default a transaction goes
+      // on seeing the world as it was at its first read.
+      createdOrderId = await this.dataSource.transaction(
+        'READ COMMITTED',
+        async (manager) => {
+          const usersRepo = manager.getRepository(User);
+          const addressesRepo = manager.getRepository(Address);
+          const productsRepo = manager.getRepository(Product);
+          const orderItemsRepo = manager.getRepository(OrderItem);
+          const ordersRepo = manager.getRepository(Order);
 
-        const user = await usersRepo.findOneBy({ id: userId });
-        if (!user) {
-          throw new NotFoundException(`User with id ${userId} not found`);
-        }
+          const user = await usersRepo.findOneBy({ id: userId });
+          if (!user) {
+            throw new NotFoundException(`User with id ${userId} not found`);
+          }
 
-        const address = await addressesRepo.findOne({
-          where: { id: addressId },
-          relations: { user: true },
-        });
-        if (!address) {
-          throw new NotFoundException(`Address with id ${addressId} not found`);
-        }
-        if (address.user.id !== userId) {
-          throw new BadRequestException('This address does not belong to you');
-        }
-
-        const productIds = items.map((item) => item.productId);
-        // SELECT ... FOR UPDATE: a second checkout touching these products waits
-        // for this transaction, which closes the race where two orders both read
-        // the last unit and both succeed. Lock order everywhere is
-        // categories -> product -> user, so two checkouts cannot deadlock
-        // against each other.
-        const products = await productsRepo.find({
-          where: { id: In(productIds) },
-          order: { id: 'ASC' },
-          lock: { mode: 'pessimistic_write' },
-        });
-
-        if (products.length !== new Set(productIds).size) {
-          throw new BadRequestException('One or more product IDs are invalid');
-        }
-        this.assertAllForSale(products);
-
-        // The same product twice in one request is one object here, so the
-        // second line sees what the first one took.
-        const resolved = this.productsFor(items, products);
-        // An approved partner pays the wholesale price on whatever the order
-        // holds enough of.
-        const ordered = quantitiesByProduct(items);
-        const wholesale = await wholesaleTermsForBuyer(
-          manager,
-          userId,
-          productIds,
-        );
-
-        const orderItems = items.map((item, index) => {
-          const product = resolved[index];
-          if (Number(product.stock) < item.quantity) {
-            throw this.insufficientStock(
-              product,
-              Number(product.stock),
-              item.quantity,
+          const address = await addressesRepo.findOne({
+            where: { id: addressId },
+            relations: { user: true },
+          });
+          if (!address) {
+            throw new NotFoundException(
+              `Address with id ${addressId} not found`,
+            );
+          }
+          if (address.user.id !== userId) {
+            throw new BadRequestException(
+              'This address does not belong to you',
             );
           }
 
-          product.stock = Number(product.stock) - item.quantity;
+          const productIds = items.map((item) => item.productId);
+          // SELECT ... FOR UPDATE: a second checkout touching these products waits
+          // for this transaction, which closes the race where two orders both read
+          // the last unit and both succeed. Lock order everywhere is
+          // categories -> product -> user, so two checkouts cannot deadlock
+          // against each other.
+          const products = await productsRepo.find({
+            where: { id: In(productIds) },
+            order: { id: 'ASC' },
+            lock: { mode: 'pessimistic_write' },
+          });
 
-          return orderItemsRepo.create({
-            product,
-            price: unitPriceFor(
+          if (products.length !== new Set(productIds).size) {
+            throw new BadRequestException(
+              'One or more product IDs are invalid',
+            );
+          }
+          this.assertAllForSale(products);
+
+          // One checkout at a time per customer from here on, so their open
+          // orders can be counted.
+          await lockUserRow(manager, userId);
+          await this.assertOpenOrderLimit(manager, userId, paymentMethod);
+
+          // The same product twice in one request is one object here, so the
+          // second line sees what the first one took.
+          const resolved = this.productsFor(items, products);
+          // An approved partner pays the wholesale price on whatever the order
+          // holds enough of.
+          const ordered = quantitiesByProduct(items);
+          const wholesale = await wholesaleTermsForBuyer(
+            manager,
+            userId,
+            productIds,
+          );
+
+          const orderItems = items.map((item, index) => {
+            const product = resolved[index];
+            if (Number(product.stock) < item.quantity) {
+              throw this.insufficientStock(
+                product,
+                Number(product.stock),
+                item.quantity,
+              );
+            }
+
+            product.stock = Number(product.stock) - item.quantity;
+
+            return orderItemsRepo.create({
               product,
-              ordered.get(product.id) ?? item.quantity,
-              wholesale.get(product.id),
-            ),
-            quantity: item.quantity,
+              price: unitPriceFor(
+                product,
+                ordered.get(product.id) ?? item.quantity,
+                wholesale.get(product.id),
+              ),
+              quantity: item.quantity,
+            });
           });
-        });
 
-        await this.saveStock(manager, products);
+          await this.saveStock(manager, products);
 
-        let discount: DiscountCode | undefined;
-        let discountAmount = 0;
-        if (discountCode) {
-          const quote = await this.discountCodesService.quoteForOrder({
-            code: discountCode,
-            userId,
-            lines: await this.toDiscountLines(manager, items, orderItems),
-            manager,
-          });
-          discount = quote.discount;
-          discountAmount = quote.amount;
-        }
+          let discount: DiscountCode | undefined;
+          let discountAmount = 0;
+          if (discountCode) {
+            const quote = await this.discountCodesService.quoteForOrder({
+              code: discountCode,
+              userId,
+              lines: await this.toDiscountLines(manager, items, orderItems),
+              manager,
+            });
+            discount = quote.discount;
+            discountAmount = quote.amount;
+          }
 
-        const weightGrams = this.weightOf(resolved, items);
-        const totals = await this.priceOrder({
-          lines: orderItems.map((item) => ({
-            price: item.price,
-            quantity: item.quantity,
-          })),
-          discountAmount,
-          province: address.province,
-          weightGrams,
-          shippingMethodId,
-          cashOnDelivery: paymentMethod === PaymentMethodEnum.CashOnDelivery,
-        });
-        const finalPrice = totals.total_price;
-
-        const isWallet = paymentMethod === PaymentMethodEnum.Wallet;
-        const isCashOnDelivery =
-          paymentMethod === PaymentMethodEnum.CashOnDelivery;
-        const invoiceNumber =
-          isWallet || isCashOnDelivery
-            ? await this.invoiceService.nextNumber(manager)
-            : null;
-        const order = ordersRepo.create({
-          user,
-          address,
-          shippingAddressSnapshot: {
+          const weightGrams = this.weightOf(resolved, items);
+          const totals = await this.priceOrder({
+            lines: orderItems.map((item) => ({
+              price: item.price,
+              quantity: item.quantity,
+            })),
+            discountAmount,
             province: address.province,
-            city: address.city,
-            address: address.address,
-            postal_code: address.postal_code,
-            receiver_mobile: address.receiver_mobile,
-            description: address.description,
-          },
-          items: orderItems,
-          items_total: totals.items_total,
-          discount_amount: totals.discount_amount,
-          shipping_cost: totals.shipping_cost,
-          tax_amount: totals.tax_amount,
-          cod_fee: totals.cod_fee,
-          ...(invoiceNumber ? { invoice_number: invoiceNumber } : {}),
-          total_price: finalPrice,
-          total_quantity: totals.total_quantity,
-          ...(totals.shipping
-            ? {
-                shipping_method: {
-                  id: totals.shipping.methodId,
-                } as ShippingMethod,
-                shipping_method_title: totals.shipping.title,
-                shipping_eta_days_min: totals.shipping.estimatedDaysMin,
-                shipping_eta_days_max: totals.shipping.estimatedDaysMax,
-              }
-            : {}),
-          payment_method: paymentMethod,
-          idempotency_key: idempotencyKey,
-          idempotency_fingerprint: fingerprint,
-          ...(discount ? { discount } : {}),
-          ...(isWallet
-            ? { status: OrderStatusEnum.Paid, payed_time: new Date() }
-            : isCashOnDelivery
-              ? { status: OrderStatusEnum.Pending }
-              : {
-                  status: OrderStatusEnum.AwaitingPayment,
-                  payment_expires_at: new Date(
-                    Date.now() + this.paymentWindowMs,
-                  ),
-                }),
-        });
-
-        const savedOrder = await ordersRepo.save(order);
-        if (isWallet) {
-          await this.countSales(manager, savedOrder.id, 1);
-        }
-
-        if (discount) {
-          await this.discountCodesService.consumeOne(discount, manager);
-          await ordersRepo.update(
-            { id: savedOrder.id },
-            { discount_reserved: true },
-          );
-        }
-
-        if (isWallet) {
-          const { transactionId } = await this.walletsService.withdrawByUserId(
-            userId,
-            finalPrice,
+            weightGrams,
+            shippingMethodId,
+            cashOnDelivery: paymentMethod === PaymentMethodEnum.CashOnDelivery,
             manager,
-            `Order #${savedOrder.id}`,
-          );
-          await ordersRepo.update(
-            { id: savedOrder.id },
-            { payment_reference: `wallet-tx:${transactionId}` },
-          );
-        }
-
-        // Whatever was just ordered leaves the basket in the same
-        // transaction that reserved its stock. The client clearing its own
-        // local copy is not enough: a signed-in customer's basket lives on
-        // the server, so without this the items reappear on the next reload
-        // and can be bought twice.
-        const basketRepo = manager.getRepository(BasketItem);
-        for (const product of new Set(resolved)) {
-          await basketRepo.delete({
-            user: { id: userId },
-            product: { id: product.id },
           });
-        }
+          const finalPrice = totals.total_price;
 
-        return savedOrder.id;
-      });
+          const isWallet = paymentMethod === PaymentMethodEnum.Wallet;
+          const isCashOnDelivery =
+            paymentMethod === PaymentMethodEnum.CashOnDelivery;
+          const invoiceNumber =
+            isWallet || isCashOnDelivery
+              ? await this.invoiceService.nextNumber(manager)
+              : null;
+          const order = ordersRepo.create({
+            user,
+            address,
+            shippingAddressSnapshot: {
+              province: address.province,
+              city: address.city,
+              address: address.address,
+              postal_code: address.postal_code,
+              receiver_mobile: address.receiver_mobile,
+              description: address.description,
+            },
+            items: orderItems,
+            items_total: totals.items_total,
+            discount_amount: totals.discount_amount,
+            shipping_cost: totals.shipping_cost,
+            tax_amount: totals.tax_amount,
+            cod_fee: totals.cod_fee,
+            ...(invoiceNumber ? { invoice_number: invoiceNumber } : {}),
+            total_price: finalPrice,
+            total_quantity: totals.total_quantity,
+            ...(totals.shipping
+              ? {
+                  shipping_method: {
+                    id: totals.shipping.methodId,
+                  } as ShippingMethod,
+                  shipping_method_title: totals.shipping.title,
+                  shipping_eta_days_min: totals.shipping.estimatedDaysMin,
+                  shipping_eta_days_max: totals.shipping.estimatedDaysMax,
+                }
+              : {}),
+            payment_method: paymentMethod,
+            idempotency_key: idempotencyKey,
+            idempotency_fingerprint: fingerprint,
+            ...(discount ? { discount } : {}),
+            ...(isWallet
+              ? { status: OrderStatusEnum.Paid, payed_time: new Date() }
+              : isCashOnDelivery
+                ? { status: OrderStatusEnum.Pending }
+                : {
+                    status: OrderStatusEnum.AwaitingPayment,
+                    payment_expires_at: new Date(
+                      Date.now() + this.paymentWindowMs,
+                    ),
+                  }),
+          });
+
+          const savedOrder = await ordersRepo.save(order);
+          if (isWallet) {
+            await this.countSales(manager, savedOrder.id, 1);
+          }
+
+          if (discount) {
+            await this.discountCodesService.consumeOne(discount, manager);
+            await ordersRepo.update(
+              { id: savedOrder.id },
+              { discount_reserved: true },
+            );
+          }
+
+          if (isWallet) {
+            const { transactionId } =
+              await this.walletsService.withdrawByUserId(
+                userId,
+                finalPrice,
+                manager,
+                `Order #${savedOrder.id}`,
+              );
+            await ordersRepo.update(
+              { id: savedOrder.id },
+              { payment_reference: `wallet-tx:${transactionId}` },
+            );
+          }
+
+          // Whatever was just ordered leaves the basket in the same
+          // transaction that reserved its stock. The client clearing its own
+          // local copy is not enough: a signed-in customer's basket lives on
+          // the server, so without this the items reappear on the next reload
+          // and can be bought twice.
+          const basketRepo = manager.getRepository(BasketItem);
+          for (const product of new Set(resolved)) {
+            await basketRepo.delete({
+              user: { id: userId },
+              product: { id: product.id },
+            });
+          }
+
+          return savedOrder.id;
+        },
+      );
     } catch (error) {
       if (isDuplicateEntryError(error)) {
         const existing = await this.findByIdempotencyKey(
@@ -803,17 +817,40 @@ export class OrdersService {
     }
   }
 
-  private async assertOpenSessionLimit(userId: number): Promise<void> {
-    const open = await this.ordersRepository.count({
+  // An order that is not paid for still takes its goods off the shelf. One
+  // customer may hold only a few such orders: with no limit, a single account
+  // could order everything "on delivery" and leave the shop with nothing to
+  // sell. Room is made by paying or cancelling - or, on delivery, by the shop
+  // taking the order on.
+  private async assertOpenOrderLimit(
+    manager: EntityManager,
+    userId: number,
+    paymentMethod: PaymentMethodEnum,
+  ): Promise<void> {
+    if (paymentMethod === PaymentMethodEnum.Wallet) return;
+    const onDelivery = paymentMethod === PaymentMethodEnum.CashOnDelivery;
+    const limit = onDelivery
+      ? Number(
+          this.configService.get<string>('COD_MAX_OPEN_ORDERS') ??
+            DEFAULT_MAX_OPEN_COD_ORDERS,
+        )
+      : MAX_OPEN_PAYMENT_SESSIONS_PER_USER;
+    const open = await manager.getRepository(Order).count({
       where: {
         user: { id: userId },
-        status: OrderStatusEnum.AwaitingPayment,
+        status: onDelivery
+          ? OrderStatusEnum.Pending
+          : OrderStatusEnum.AwaitingPayment,
         deletedAt: IsNull(),
       },
     });
-    if (open >= MAX_OPEN_PAYMENT_SESSIONS_PER_USER) {
-      throw new ConflictException(
-        `You already have ${open} unpaid orders waiting for payment - finish or cancel one before starting another`,
+    if (open >= limit) {
+      throw AppError.conflict(
+        ErrorCodes.TOO_MANY_OPEN_ORDERS,
+        onDelivery
+          ? `You already have ${open} cash-on-delivery orders the shop has not confirmed yet`
+          : `You already have ${open} unpaid orders waiting for payment - finish or cancel one before starting another`,
+        { open, limit, onDelivery },
       );
     }
   }
@@ -947,189 +984,6 @@ export class OrdersService {
     }
 
     return order;
-  }
-
-  async update(id: number, updateOrderDto: UpdateOrderDto): Promise<Order> {
-    const { addressId, items } = updateOrderDto;
-
-    const { savedOrder, stockChanged } = await this.dataSource.transaction(
-      async (manager) => {
-        const ordersRepo = manager.getRepository(Order);
-        const addressesRepo = manager.getRepository(Address);
-        const productsRepo = manager.getRepository(Product);
-        const orderItemsRepo = manager.getRepository(OrderItem);
-
-        await this.lockOrderRow(ordersRepo, { id }, id);
-        const order = await this.loadOrderForWrite(ordersRepo, id);
-
-        if (order.status !== OrderStatusEnum.Pending) {
-          throw AppError.badRequest(
-            ErrorCodes.ORDER_NOT_EDITABLE,
-            `Cannot modify an order once it is ${order.status} - only pending orders can be edited`,
-          );
-        }
-        if (order.zarinpalAuthority) {
-          throw AppError.badRequest(
-            ErrorCodes.ORDER_NOT_EDITABLE,
-            'This order already has an open payment session and can no longer be edited - cancel it (or let it expire) and place a new order',
-          );
-        }
-
-        if (addressId !== undefined) {
-          const newAddress = await addressesRepo.findOne({
-            where: { id: addressId },
-            relations: { user: true },
-          });
-          if (!newAddress) {
-            throw new NotFoundException(
-              `Address with id ${addressId} not found`,
-            );
-          }
-          if (newAddress.user.id !== order.user.id) {
-            throw new BadRequestException(
-              'This address does not belong to you',
-            );
-          }
-          order.address = newAddress;
-          order.shippingAddressSnapshot = {
-            province: newAddress.province,
-            city: newAddress.city,
-            address: newAddress.address,
-            postal_code: newAddress.postal_code,
-            receiver_mobile: newAddress.receiver_mobile,
-            description: newAddress.description,
-          };
-        }
-
-        if (items !== undefined) {
-          const previousItems = order.items ?? [];
-          const involvedProductIds = [
-            ...new Set([
-              ...previousItems
-                .map((item) => item.product?.id)
-                .filter((id): id is number => !!id),
-              ...items.map((item) => item.productId),
-            ]),
-          ].sort((a, b) => a - b);
-
-          const lockedProducts = await productsRepo.find({
-            where: { id: In(involvedProductIds) },
-            withDeleted: true,
-            order: { id: 'ASC' },
-            lock: { mode: 'pessimistic_write' },
-          });
-          const releasedLines = toStockLines(previousItems);
-          // Lines already on the order stay as they are; anything new has to
-          // be on sale today.
-          const alreadyOrdered = new Set(
-            previousItems.map((item) => item.product?.id),
-          );
-          this.assertAllForSale(
-            lockedProducts.filter(
-              (product) =>
-                !alreadyOrdered.has(product.id) &&
-                items.some((item) => item.productId === product.id),
-            ),
-          );
-          // What the order held goes back on the shelf first, so changing a
-          // quantity only needs the difference to be in stock.
-          const productsById = new Map(
-            lockedProducts.map((product) => [product.id, product]),
-          );
-          for (const line of releasedLines) {
-            const product = productsById.get(line.productId);
-            if (product) {
-              product.stock = Number(product.stock) + line.quantity;
-            }
-          }
-
-          const resolved = this.productsFor(
-            items,
-            lockedProducts.filter((product) => !product.deleted_at),
-          );
-          // Priced for the order's owner, not for whoever is editing it.
-          const ordered = quantitiesByProduct(items);
-          const wholesale = await wholesaleTermsForBuyer(
-            manager,
-            order.user?.id,
-            items.map((item) => item.productId),
-          );
-          const updatedItems = items.map((item, index) => {
-            const product = resolved[index];
-            if (Number(product.stock) < item.quantity) {
-              throw this.insufficientStock(
-                product,
-                Number(product.stock),
-                item.quantity,
-              );
-            }
-
-            product.stock = Number(product.stock) - item.quantity;
-
-            return orderItemsRepo.create({
-              product,
-              price: unitPriceFor(
-                product,
-                ordered.get(product.id) ?? item.quantity,
-                wholesale.get(product.id),
-              ),
-              quantity: item.quantity,
-            });
-          });
-
-          await this.saveStock(manager, lockedProducts);
-
-          if (previousItems.length) {
-            await orderItemsRepo.remove(previousItems);
-          }
-
-          order.items = updatedItems;
-          const weightGrams = this.weightOf(resolved, items);
-          const scopedDiscount = order.discount
-            ? await this.discountCodesService.findWithScope(order.discount.id)
-            : null;
-          const totals = await this.priceOrder({
-            lines: updatedItems.map((item) => ({
-              price: item.price,
-              quantity: item.quantity,
-            })),
-            discountAmount: scopedDiscount
-              ? this.discountCodesService.computeAmount(
-                  scopedDiscount,
-                  await this.toDiscountLines(manager, items, updatedItems),
-                )
-              : 0,
-            province: order.address?.province ?? '',
-            weightGrams,
-            shippingMethodId: order.shipping_method?.id,
-            cashOnDelivery:
-              order.payment_method === PaymentMethodEnum.CashOnDelivery,
-          });
-          order.items_total = totals.items_total;
-          order.discount_amount = totals.discount_amount;
-          order.shipping_cost = totals.shipping_cost;
-          order.tax_amount = totals.tax_amount;
-          order.cod_fee = totals.cod_fee;
-          order.total_price = totals.total_price;
-          order.total_quantity = totals.total_quantity;
-          if (totals.shipping) {
-            order.shipping_method_title = totals.shipping.title;
-            order.shipping_eta_days_min = totals.shipping.estimatedDaysMin;
-            order.shipping_eta_days_max = totals.shipping.estimatedDaysMax;
-          }
-        }
-
-        return {
-          savedOrder: await ordersRepo.save(order),
-          stockChanged: items !== undefined,
-        };
-      },
-    );
-
-    if (stockChanged) {
-      await this.catalogCache.invalidate(CatalogCacheScope.Products);
-    }
-    return this.findOne(savedOrder.id);
   }
 
   async remove(id: number): Promise<void> {
@@ -1405,78 +1259,90 @@ export class OrdersService {
     orderId: number,
     paymentReference: string,
   ): Promise<PaymentOutcome> {
-    return this.dataSource.transaction(async (manager) => {
-      const ordersRepo = manager.getRepository(Order);
-      const locked = await ordersRepo.findOne({
-        select: { id: true, status: true },
-        where: { id: orderId },
-        withDeleted: true,
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (!locked) {
-        throw new NotFoundException(`Order with id ${orderId} not found`);
-      }
-      // Every status from `paid` onwards means this payment was already
-      // settled. A customer can reopen the callback URL at any time and
-      // ZarinPal verifies a repeat with 101, so an order the shop has since
-      // moved to processing/sent/delivered must not be read as "paid after
-      // it closed" - that branch refunded the whole amount to the wallet.
-      if (SOLD_STATUSES.includes(locked.status)) {
-        return 'already_paid';
-      }
-
-      const order = await this.loadOrderForWrite(ordersRepo, orderId);
-
-      if (UNPAID_STATUSES.includes(order.status) && !order.deletedAt) {
-        if (order.discount && !order.discount_reserved) {
-          await this.discountCodesService.consumeOne(order.discount, manager);
-          await ordersRepo.update({ id: orderId }, { discount_reserved: true });
+    let late: { amount: number; reference: string } | null = null;
+    const outcome = await this.dataSource.transaction<PaymentOutcome>(
+      async (manager) => {
+        const ordersRepo = manager.getRepository(Order);
+        const locked = await ordersRepo.findOne({
+          select: { id: true, status: true },
+          where: { id: orderId },
+          withDeleted: true,
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!locked) {
+          throw new NotFoundException(`Order with id ${orderId} not found`);
         }
-        await this.countSales(manager, orderId, 1);
-        await ordersRepo.update(
-          { id: orderId },
-          {
-            status: OrderStatusEnum.Paid,
-            payed_time: new Date(),
-            payment_reference: paymentReference,
-            payment_expires_at: null,
-            ...(order.invoice_number
-              ? {}
-              : {
-                  invoice_number: await this.invoiceService.nextNumber(manager),
-                }),
-          },
-        );
-        return 'paid';
-      }
+        // Every status from `paid` onwards means this payment was already
+        // settled. A customer can reopen the callback URL at any time and
+        // ZarinPal verifies a repeat with 101, so an order the shop has since
+        // moved to processing/sent/delivered must not be read as "paid after
+        // it closed" - that branch refunded the whole amount to the wallet.
+        if (SOLD_STATUSES.includes(locked.status)) {
+          return 'already_paid';
+        }
 
-      const refundAmount = order.total_price - order.refunded_amount;
-      if (refundAmount > 0) {
-        await this.walletsService.refund(
-          order.user.id,
-          refundAmount,
-          `Refund for order #${order.id} paid after it was closed`,
-          manager,
+        const order = await this.loadOrderForWrite(ordersRepo, orderId);
+
+        if (UNPAID_STATUSES.includes(order.status) && !order.deletedAt) {
+          if (order.discount && !order.discount_reserved) {
+            await this.discountCodesService.consumeOne(order.discount, manager);
+            await ordersRepo.update(
+              { id: orderId },
+              { discount_reserved: true },
+            );
+          }
+          await this.countSales(manager, orderId, 1);
+          await ordersRepo.update(
+            { id: orderId },
+            {
+              status: OrderStatusEnum.Paid,
+              payed_time: new Date(),
+              payment_reference: paymentReference,
+              payment_expires_at: null,
+              ...(order.invoice_number
+                ? {}
+                : {
+                    invoice_number:
+                      await this.invoiceService.nextNumber(manager),
+                  }),
+            },
+          );
+          return 'paid';
+        }
+
+        const refundAmount = order.total_price - order.refunded_amount;
+        if (refundAmount > 0) {
+          await this.walletsService.refund(
+            order.user.id,
+            refundAmount,
+            `Refund for order #${order.id} paid after it was closed`,
+            manager,
+          );
+          await ordersRepo.update(
+            { id: orderId },
+            {
+              refunded_amount: order.total_price,
+              payment_reference: paymentReference,
+            },
+          );
+        }
+        this.logger.warn(
+          `Order ${orderId} was paid after it closed - ${refundAmount} refunded to the customer's wallet`,
         );
-        await ordersRepo.update(
-          { id: orderId },
-          {
-            refunded_amount: order.total_price,
-            payment_reference: paymentReference,
-          },
-        );
-      }
-      this.logger.warn(
-        `Order ${orderId} was paid after it closed - ${refundAmount} refunded to the customer's wallet`,
-      );
+        late = { amount: refundAmount, reference: paymentReference };
+        return 'refunded';
+      },
+    );
+    // After the transaction: the log writes on a connection of its own.
+    if (late) {
       await this.auditService.record({
         action: 'order.refunded_late_payment',
         entityType: 'order',
         entityId: orderId,
-        changes: { amount: refundAmount, reference: paymentReference },
+        changes: late,
       });
-      return 'refunded';
-    });
+    }
+    return outcome;
   }
 
   // A product the shop has unpublished is hidden from the catalogue, so it

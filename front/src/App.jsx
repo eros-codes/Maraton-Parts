@@ -1,33 +1,37 @@
+import { lazy } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import Layout from './components/layout/Layout';
 import Home from './pages/Home';
 import Products from './pages/Products';
 import ProductDetail from './pages/ProductDetail';
-import Cart from './pages/Cart';
-import Checkout from './pages/Checkout';
-import Login from './pages/Login';
-import Register from './pages/Register';
-import ForgotPassword from './pages/ForgotPassword';
-import PaymentResult from './pages/PaymentResult';
 import NotFound from './pages/NotFound';
-import FavoritesPage from './pages/FavoritesPage';
-import ReturnPolicy from './pages/info/ReturnPolicy';
-import Terms from './pages/info/Terms';
-import Privacy from './pages/info/Privacy';
-import Contact from './pages/info/Contact';
-import AccountLayout from './pages/account/AccountLayout';
-import Dashboard from './pages/account/Dashboard';
-import Orders from './pages/account/Orders';
-import OrderDetail from './pages/account/OrderDetail';
-import Addresses from './pages/account/Addresses';
-import WalletPage from './pages/account/WalletPage';
-import Returns from './pages/account/Returns';
-import Tickets from './pages/account/Tickets';
-import NewTicket from './pages/account/NewTicket';
-import TicketDetail from './pages/account/TicketDetail';
-import Favorites from './pages/account/Favorites';
-import ChangePassword from './pages/account/ChangePassword';
-import Partner from './pages/account/Partner';
+
+// The pages people arrive on are in the first download; the rest - the
+// account, the checkout, signing in - come when they are opened.
+const Cart = lazy(() => import('./pages/Cart'));
+const Checkout = lazy(() => import('./pages/Checkout'));
+const Login = lazy(() => import('./pages/Login'));
+const Register = lazy(() => import('./pages/Register'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
+const PaymentResult = lazy(() => import('./pages/PaymentResult'));
+const FavoritesPage = lazy(() => import('./pages/FavoritesPage'));
+const ReturnPolicy = lazy(() => import('./pages/info/ReturnPolicy'));
+const Terms = lazy(() => import('./pages/info/Terms'));
+const Privacy = lazy(() => import('./pages/info/Privacy'));
+const Contact = lazy(() => import('./pages/info/Contact'));
+const AccountLayout = lazy(() => import('./pages/account/AccountLayout'));
+const Dashboard = lazy(() => import('./pages/account/Dashboard'));
+const Orders = lazy(() => import('./pages/account/Orders'));
+const OrderDetail = lazy(() => import('./pages/account/OrderDetail'));
+const Addresses = lazy(() => import('./pages/account/Addresses'));
+const WalletPage = lazy(() => import('./pages/account/WalletPage'));
+const Returns = lazy(() => import('./pages/account/Returns'));
+const Tickets = lazy(() => import('./pages/account/Tickets'));
+const NewTicket = lazy(() => import('./pages/account/NewTicket'));
+const TicketDetail = lazy(() => import('./pages/account/TicketDetail'));
+const Favorites = lazy(() => import('./pages/account/Favorites'));
+const ChangePassword = lazy(() => import('./pages/account/ChangePassword'));
+const Partner = lazy(() => import('./pages/account/Partner'));
 
 export default function App() {
   return (

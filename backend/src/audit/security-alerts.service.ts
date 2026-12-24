@@ -20,6 +20,7 @@ export type SecurityAlertKind =
   | 'admin_login_locked'
   | 'admin_session_stolen'
   | 'admin_granted'
+  | 'admin_password_changed'
   | 'two_factor_disabled'
   | 'two_factor_reset'
   | 'two_factor_enabled';
@@ -29,6 +30,7 @@ const LABELS: Record<SecurityAlertKind, string> = {
   admin_login_locked: 'قفل ورود حساب ادمین',
   admin_session_stolen: 'سرقت احتمالی نشست ادمین',
   admin_granted: 'دسترسی ادمین به حساب جدید',
+  admin_password_changed: 'تغییر رمز حساب ادمین',
   two_factor_disabled: 'خاموش شدن ورود دومرحله‌ای',
   two_factor_reset: 'ریست ورود دومرحله‌ای',
   two_factor_enabled: 'فعال شدن ورود دومرحله‌ای',

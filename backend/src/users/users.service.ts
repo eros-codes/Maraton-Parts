@@ -107,7 +107,7 @@ export class UsersService {
   async findOneWithPassword(id: number): Promise<User | null> {
     return this.userRepository.findOne({
       where: { id },
-      select: { id: true, mobile: true, password: true },
+      select: { id: true, mobile: true, password: true, role: true },
     });
   }
 
@@ -301,7 +301,7 @@ export class UsersService {
     return user;
   }
 
-  async update(id: number, updateUserDto: UpdateUserDto) {
+  async update(id: number, updateUserDto: UpdateUserDto, actor?: AuditActor) {
     const { password, ...safeUpdate } = updateUserDto;
 
     if (Object.keys(safeUpdate).length) {
@@ -319,7 +319,38 @@ export class UsersService {
       await this.refreshTokenRepository.delete({ user: { id } });
     }
 
-    return await this.findOne(id);
+    // Only what somebody else did to the account, and never the values: this
+    // used to leave no trace, not even when an admin replaced another
+    // admin's password.
+    if (password || (actor?.userId && actor.userId !== id)) {
+      await this.auditService.record({
+        action: password ? 'user.password_set' : 'user.updated',
+        entityType: 'user',
+        entityId: id,
+        actor,
+        changes: { fields: Object.keys(updateUserDto) },
+      });
+    }
+    const updated = await this.findOne(id);
+    if (password) await this.announcePasswordChange(updated, actor);
+    return updated;
+  }
+
+  // An admin's password changing is how an account is taken over, so the
+  // owner hears of it at once - whichever way it was changed.
+  async announcePasswordChange(
+    user: { id: number; mobile?: string | null; role?: userRoleEnum },
+    actor?: AuditActor,
+  ): Promise<void> {
+    if (user.role !== userRoleEnum.AdminUser) return;
+    await this.securityEvents?.record(
+      'security.admin_password_changed',
+      { key: `user:${user.id}`, userId: user.id, by: actor?.userId ?? null },
+      {
+        alert: 'admin_password_changed',
+        subject: user.mobile ?? `#${user.id}`,
+      },
+    );
   }
 
   async updateRole(id: number, role: userRoleEnum, actor?: AuditActor) {
@@ -377,7 +408,7 @@ export class UsersService {
     return await this.findOne(id);
   }
 
-  async remove(id: number) {
+  async remove(id: number, actor?: AuditActor) {
     await this.assertNotLockedDemoAccount(id);
     const user = await this.userRepository.findOneBy({ id });
     if (!user) {
@@ -406,6 +437,13 @@ export class UsersService {
     await this.userRepository.softDelete(id);
 
     await this.refreshTokenRepository.delete({ user: { id } });
+    await this.auditService.record({
+      action: 'user.deleted',
+      entityType: 'user',
+      entityId: id,
+      actor,
+      changes: { role: user.role },
+    });
   }
 
   async addProductToBasket(

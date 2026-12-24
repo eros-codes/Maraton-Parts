@@ -72,6 +72,8 @@ import { Articles1792100000000 } from './migrations/1792100000000-Articles';
 import { SiteSettings1792200000000 } from './migrations/1792200000000-SiteSettings';
 import { ArticleLinks1792300000000 } from './migrations/1792300000000-ArticleLinks';
 
+import { AdminConfirmationModule } from './common/security/admin-confirmation';
+
 @Module({
   imports: [
     SentryModule.forRoot(),
@@ -176,6 +178,7 @@ import { ArticleLinks1792300000000 } from './migrations/1792300000000-ArticleLin
     CleanupModule,
     UsersModule,
     AuthModule,
+    AdminConfirmationModule,
     AddressModule,
     TicketsModule,
     ProductsModule,

@@ -150,6 +150,7 @@ const PRIORITY = [
   'arrayMaxSize',
   'arrayUnique',
   'matches',
+  'notCommonPassword',
 ];
 
 const fa = (value: unknown): string =>
@@ -248,7 +249,12 @@ export function persianMessage(
     case 'arrayUnique':
       return `${label} نباید مورد تکراری داشته باشد.`;
     case 'matches':
+      if (property === 'password' || property === 'newPassword') {
+        return `${label} باید حرف بزرگ، حرف کوچک و عدد انگلیسی داشته باشد.`;
+      }
       return `قالب ${label} درست نیست.`;
+    case 'notCommonPassword':
+      return `این ${label} خیلی رایج است و زود حدس زده می‌شود؛ یکی دیگر انتخاب کنید.`;
     default:
       return `${label} معتبر نیست.`;
   }

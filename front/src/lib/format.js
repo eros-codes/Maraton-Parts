@@ -31,11 +31,15 @@ export function returnWindowLabel(days) {
   return `${toPersianDigits(days)} روز مهلت مرجوعی`;
 }
 
+// Made once: building a formatter is far slower than using one, and a
+// listing prints dozens of prices.
+const TOMAN = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 0 });
+
 export function formatToman(amount, { withUnit = true } = {}) {
   const number = Number(amount ?? 0);
   // Persian digits with the Persian thousands separator (٬). The Latin
   // comma is a barely visible dot in the shop's font.
-  const grouped = number.toLocaleString('fa-IR', { maximumFractionDigits: 0 });
+  const grouped = TOMAN.format(number);
   // A no-break space: a price must never wrap with its unit on the next line.
   return withUnit ? `${grouped}\u00a0تومان` : grouped;
 }

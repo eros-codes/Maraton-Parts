@@ -109,14 +109,14 @@ is_set BACKUP_HEALTHCHECK_URL && ok "backup failures are reported" ||
 
 newest=$(find "${BACKUP_DIR:-/var/backups/maraton-parts}" -maxdepth 1 -type f -name '*-db-*.sql.gz' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n 1)
 if [[ -z $newest ]]; then
-  fail "no backup yet - sudo systemctl start maraton-parts-backup"
+  fail "no backup yet - sudo maraton backup"
 else
   age_hours=$(( ($(date +%s) - ${newest%%.*}) / 3600 ))
   ((age_hours <= 26)) && ok "newest backup is ${age_hours}h old: $(basename "${newest#* }")" ||
     fail "newest backup is ${age_hours}h old - journalctl -u maraton-parts-backup -n 50"
 fi
 if systemctl is-enabled --quiet maraton-parts-demo-reset.timer 2>/dev/null; then
-  fail "the nightly demo reset is still enabled - sudo systemctl disable --now maraton-parts-demo-reset.timer"
+  fail "the nightly demo reset is still enabled - sudo maraton keep-data"
 else
   ok "the nightly demo reset is off"
 fi
@@ -128,12 +128,12 @@ demo_users=$(sql_count "SELECT COUNT(*) FROM \`$DB_DATABASE\`.users WHERE mobile
 if [[ -z $demo_users ]]; then
   warn "could not read the users table to look for demo accounts"
 elif ((demo_users > 0)); then
-  fail "$demo_users demo account(s) (09120000001-4) still exist, with the password from the portfolio page - delete them"
+  fail "$demo_users demo account(s) (09120000001-4) still exist, with the password from the portfolio page - sudo maraton clean-demo"
 else
   ok "no demo accounts"
 fi
 [[ ${DB_USERNAME:-} != root ]] && ok "the API uses its own database user, not root" ||
-  fail "DB_USERNAME=root - create a user with rights on this one database only (DEPLOY.md, section 3)"
+  fail "DB_USERNAME=root - create a user with rights on this one database only"
 
 echo
 echo "Network"

@@ -1,12 +1,5 @@
-import {
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  Matches,
-  MaxLength,
-  MinLength,
-} from 'class-validator';
-import { PASSWORD_MAX_LENGTH } from '../../common/constants/limits';
+import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsNewPassword } from '../../common/validation/password';
 
 export class UpdateUserDto {
   @IsOptional()
@@ -18,13 +11,6 @@ export class UpdateUserDto {
   display_name?: string;
 
   @IsOptional()
-  @IsString({ message: 'Password should be a string' })
-  @MinLength(8, { message: 'Password must be at least 8 characters' })
-  @MaxLength(PASSWORD_MAX_LENGTH, {
-    message: `Password must be at most ${PASSWORD_MAX_LENGTH} characters`,
-  })
-  @Matches(/^(?=.*[A-Za-z])(?=.*\d).+$/, {
-    message: 'Password must contain at least one letter and one number',
-  })
+  @IsNewPassword()
   password?: string;
 }

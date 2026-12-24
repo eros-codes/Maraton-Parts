@@ -11,13 +11,11 @@ import { ApiTags } from '@nestjs/swagger';
 import { Request, Response } from 'express';
 import { ProductsService } from '../products/products.service';
 import { Product } from '../products/entities/product.entity';
-import { returnWindowDays } from '../returns/return-window';
-import { DEFAULT_PAYMENT_WINDOW_MINUTES } from '../common/constants/money';
+import { buildShopInfo } from './shop-info';
 import { renderLinkPreview, summarise } from './link-preview';
 import { SiteSettingsService } from '../content/site-settings.service';
 
 const SITE_NAME = 'ماراتون پارتز';
-const DEFAULT_COD_MAX_AMOUNT = 20_000_000;
 
 @ApiTags('Shop')
 @Controller()
@@ -28,47 +26,14 @@ export class ShopController {
     private readonly siteSettings: SiteSettingsService,
   ) {}
 
-  // What the storefront states about the shop, from the settings the API
-  // actually enforces - the return window used to be written into the pages
-  // as "7 days" whatever RETURN_WINDOW_DAYS said - and the business details
-  // its legal and contact pages show. Those are optional: an empty one is
-  // null, and the page leaves that line out rather than inventing it.
+  // See shop-info.ts.
   @Get('shop/info')
   async info() {
-    const text = (key: string): string | null =>
-      this.configService.get<string>(key)?.trim() || null;
-    const number = (key: string, fallback: number): number => {
-      const value = Number(this.configService.get<string | number>(key));
-      return Number.isFinite(value) ? value : fallback;
-    };
-    const enamadId = text('ENAMAD_ID');
-    // Set in the panel; .env is the fallback.
-    const social = await this.siteSettings.socialLinks();
-    const enamadCode = text('ENAMAD_CODE');
-
     return {
-      data: {
-        returnWindowDays: returnWindowDays(this.configService),
-        paymentWindowMinutes: number(
-          'PAYMENT_WINDOW_MINUTES',
-          DEFAULT_PAYMENT_WINDOW_MINUTES,
-        ),
-        taxRatePercent: number('TAX_RATE_PERCENT', 0),
-        codMaxAmount: number('COD_MAX_AMOUNT', DEFAULT_COD_MAX_AMOUNT),
-        business: {
-          legalName: text('SHOP_LEGAL_NAME'),
-          phone: text('SHOP_PHONE'),
-          email: text('SHOP_EMAIL'),
-          address: text('SHOP_ADDRESS'),
-          supportHours: text('SHOP_SUPPORT_HOURS'),
-          instagramUrl: social.instagramUrl,
-          telegramUrl: social.telegramUrl,
-          // The trust seal needs both halves; one without the other is
-          // as good as none.
-          enamad:
-            enamadId && enamadCode ? { id: enamadId, code: enamadCode } : null,
-        },
-      },
+      data: buildShopInfo(
+        this.configService,
+        await this.siteSettings.socialLinks(),
+      ),
       message: 'Shop info',
     };
   }

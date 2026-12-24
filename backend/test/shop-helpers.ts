@@ -1,9 +1,12 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
+import request from 'supertest';
+import type { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import cookieParser from 'cookie-parser';
+import { CONFIRMATION_HEADER } from '../src/common/security/admin-confirmation';
 import { AppModule } from '../src/app.module';
 import { createValidationPipe } from '../src/common/validation/persian-validation';
 import { User } from '../src/users/entities/user.entity';
@@ -91,3 +94,18 @@ export async function createAccount(
 // A unique idempotency key per checkout, as a real client would send.
 export const idempotencyKey = (label: string): string =>
   `e2e-${label}-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+
+// What the panel does before a sensitive action: proves it is the admin,
+// and sends the answer along.
+export async function confirmationFor(
+  app: INestApplication,
+  token: string,
+  proof: { password?: string; code?: string } = { password: PASSWORD },
+): Promise<Record<string, string>> {
+  const res = await request(app.getHttpServer() as App)
+    .post('/auth/confirm')
+    .set('Authorization', `Bearer ${token}`)
+    .send(proof);
+  const body = res.body as { data?: { confirmationToken?: string } };
+  return { [CONFIRMATION_HEADER]: body.data?.confirmationToken ?? '' };
+}

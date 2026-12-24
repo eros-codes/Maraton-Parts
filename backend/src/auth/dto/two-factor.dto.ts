@@ -30,6 +30,22 @@ export class DisableTwoFactorDto extends TwoFactorCodeDto {
   password!: string;
 }
 
+// Whichever this admin has: the app's code, or without one the password.
+export class ConfirmDto {
+  @IsOptional()
+  @NormalizeDigits()
+  @IsString()
+  @Matches(/^\d{6}$/, {
+    message: 'The code is the 6 digits the authenticator app shows',
+  })
+  code?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(PASSWORD_MAX_LENGTH)
+  password?: string;
+}
+
 // Moving two-step sign-in to a new phone needs a code from the current one.
 export class TwoFactorSetupDto {
   @IsOptional()

@@ -16,7 +16,6 @@ import {
 import { OrdersService } from './orders.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { QuoteOrderDto } from './dto/quote-order.dto';
-import { UpdateOrderDto } from './dto/update-order.dto';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import { FilterOrderDto } from './dto/filter-order.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -30,6 +29,8 @@ import {
 import { ParseIdPipe } from '../common/pipes/parse-id.pipe';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { RequiresConfirmation } from '../common/security/admin-confirmation';
+import OrderStatusEnum from './enums/order-status.enum';
 import { AppError } from '../common/errors/app-error';
 import { ErrorCodes } from '../common/errors/error-codes';
 
@@ -110,22 +111,19 @@ export class OrdersController {
     return { data: order, message: 'Order Found' };
   }
 
-  @Patch(':id')
-  async update(
-    @Param('id', ParseIdPipe) id: number,
-    @Body() updateOrderDto: UpdateOrderDto,
-    @CurrentUser() currentUser: CurrentUserPayload,
-  ) {
-    const existing = await this.ordersService.findOne(id);
-    const isOwner = existing.user.id === currentUser.userId;
-    const isAdmin = currentUser.role === userRoleEnum.AdminUser;
-    if (!isOwner && !isAdmin) {
-      throw new ForbiddenException('You can only update your own orders');
-    }
-    const updatedOrder = await this.ordersService.update(id, updateOrderDto);
-    return { data: updatedOrder, message: 'Order Updated Successfully' };
-  }
+  // There is no editing a placed order: cancel it and order again. A
+  // customer's edit used to keep the discount a big basket had earned while
+  // the basket shrank to one part, and the shipping price of the address it
+  // no longer went to. Neither app ever offered it.
 
+  // Marking an order paid by hand says money arrived that no gateway saw -
+  // cancelled afterwards, it becomes a wallet balance.
+  @RequiresConfirmation(
+    (request) =>
+      (request.body as { status?: unknown })?.status === undefined ||
+      String((request.body as { status?: unknown }).status) ===
+        String(OrderStatusEnum.Paid),
+  )
   @UseGuards(RolesGuard)
   @Roles(userRoleEnum.AdminUser)
   @Patch(':id/status')

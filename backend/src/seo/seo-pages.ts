@@ -10,6 +10,11 @@ export const SEO_PAGES = {
   'return-policy': { label: 'شرایط مرجوعی', path: '/return-policy' },
 } as const;
 
+export const SITE_NAME = 'ماراتون پارتز';
+export const DEFAULT_TITLE = `${SITE_NAME} | تسمه تایم و بلبرینگ`;
+export const DEFAULT_DESCRIPTION =
+  'فروشگاه اینترنتی ماراتون پارتز: تسمه تایم، بلبرینگ و قطعات خودروی سواری، سنگین و صنعتی با ارسال به سراسر ایران.';
+
 export type SeoPageKey = keyof typeof SEO_PAGES;
 
 export const SEO_PAGE_KEYS = Object.keys(SEO_PAGES) as SeoPageKey[];

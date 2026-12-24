@@ -1,3 +1,5 @@
+import { takePreloaded } from './preloaded';
+
 // The single door to the API.
 //
 // Three things live here so no component has to think about them:
@@ -15,6 +17,19 @@ function readStoredToken() {
     return localStorage.getItem(ACCESS_TOKEN_KEY);
   } catch {
     return null;
+  }
+}
+
+// Whether a refresh is worth trying. The refresh cookie is out of
+// JavaScript's sight, but whoever has one also has the (perhaps expired)
+// token it came with; a first-time visitor has neither, and asking anyway
+// put a failed request in the console of every one of them. Storage that
+// cannot be read says nothing either way, so then it is tried.
+export function mayHaveSession() {
+  try {
+    return localStorage.getItem(ACCESS_TOKEN_KEY) !== null;
+  } catch {
+    return true;
   }
 }
 
@@ -195,7 +210,12 @@ export async function request(
 }
 
 export const api = {
-  get: (path, options) => request(path, { ...options, method: 'GET' }),
+  get: (path, options) => {
+    const preloaded = options?.auth ? undefined : takePreloaded(path);
+    return preloaded === undefined
+      ? request(path, { ...options, method: 'GET' })
+      : Promise.resolve(preloaded);
+  },
   post: (path, body, options) => request(path, { ...options, method: 'POST', body }),
   patch: (path, body, options) => request(path, { ...options, method: 'PATCH', body }),
   delete: (path, body, options) => request(path, { ...options, method: 'DELETE', body }),

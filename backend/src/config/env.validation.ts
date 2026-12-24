@@ -63,6 +63,8 @@ export const envValidationSchema = Joi.object({
   JWT_SECRET_KEY: secret('JWT_SECRET_KEY'),
   JWT_EXPIRATION: Joi.string().default('15m'),
   REFRESH_TOKEN_EXPIRATION_DAYS: Joi.number().default(30),
+  // How long the panel stays signed in without being used.
+  ADMIN_SESSION_HOURS: Joi.number().min(1).max(720).default(24),
   OTP_EXPIRATION_MINUTES: Joi.number().default(5),
   OTP_HASH_SECRET: secret('OTP_HASH_SECRET')
     .invalid(Joi.ref('JWT_SECRET_KEY'))
@@ -162,12 +164,17 @@ export const envValidationSchema = Joi.object({
   }),
   FRONTEND_URL: Joi.string().optional().allow(''),
   UPLOAD_DIR: Joi.string().default('uploads'),
+  // The storefront's build, whose index.html the server-rendered pages are
+  // made from. Empty: front/dist next to the backend folder.
+  FRONT_DIST_DIR: Joi.string().allow('').optional(),
   ZARINPAL_TIMEOUT_MS: Joi.number().integer().min(1000).default(10000),
   PAYMENT_WINDOW_MINUTES: Joi.number().integer().min(1).default(15),
   ZARINPAL_API_BASE: Joi.string().optional().allow(''),
   ZARINPAL_GATEWAY_BASE: Joi.string().optional().allow(''),
   TAX_RATE_PERCENT: Joi.number().min(0).max(100).default(10),
   RETURN_WINDOW_DAYS: Joi.number().integer().min(0).max(365).default(7),
+  // Unconfirmed cash-on-delivery orders one customer may have at a time.
+  COD_MAX_OPEN_ORDERS: Joi.number().integer().min(1).default(3),
   COD_MAX_AMOUNT: Joi.number().integer().min(0).default(20000000),
   // The shop's own details, shown on the storefront's contact and
   // legal pages (GET /shop/info). All optional: an empty one is

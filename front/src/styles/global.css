@@ -29,7 +29,7 @@
 
   --success-600: #0f9d58;
   --success-50: #e7f7ef;
-  --warning-600: #c77700;
+  --warning-600: #975900;
   --warning-50: #fdf3e2;
   --danger-600: #d93025;
   --danger-50: #fdecea;
@@ -37,7 +37,7 @@
   --ink-900: #0a0a0a;
   --ink-700: #2f2f2f;
   --ink-500: #5e5d5a;
-  --ink-400: #8a8884;
+  --ink-400: #6d6b67;
   --ink-300: #b8b5ae;
   --line: #dddbd7;
   --line-strong: #d8d3c8;
@@ -513,7 +513,7 @@ ul {
 .price-off {
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  background: var(--accent-600);
+  background: var(--gold-700);
   color: #fff;
   font-size: 12px;
   font-weight: 700;
@@ -599,6 +599,12 @@ ul {
 /* Prices, invoice numbers: a line break inside one is a misreading. */
 .nowrap {
   white-space: nowrap;
+}
+
+.text-link {
+  color: var(--brand-600);
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 .sr-only {

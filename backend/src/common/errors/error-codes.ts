@@ -61,7 +61,8 @@ export const ErrorCodes = {
   COD_NOT_SUPPORTED: 'COD_NOT_SUPPORTED',
   COD_LIMIT_EXCEEDED: 'COD_LIMIT_EXCEEDED',
   IDEMPOTENCY_KEY_REQUIRED: 'IDEMPOTENCY_KEY_REQUIRED',
-  ORDER_NOT_EDITABLE: 'ORDER_NOT_EDITABLE',
+  // Unpaid orders hold stock, so a customer may only have a few at once.
+  TOO_MANY_OPEN_ORDERS: 'TOO_MANY_OPEN_ORDERS',
   ORDER_NOT_CANCELLABLE: 'ORDER_NOT_CANCELLABLE',
   INVALID_STATUS_TRANSITION: 'INVALID_STATUS_TRANSITION',
 
@@ -94,6 +95,9 @@ export const ErrorCodes = {
   TWO_FACTOR_CHALLENGE_EXPIRED: 'TWO_FACTOR_CHALLENGE_EXPIRED',
   TWO_FACTOR_NOT_STARTED: 'TWO_FACTOR_NOT_STARTED',
   TWO_FACTOR_REQUIRED: 'TWO_FACTOR_REQUIRED',
+  // A sensitive action in the panel without a fresh proof of who is asking
+  // (see admin-confirmation.ts): ask, POST /auth/confirm, send it again.
+  CONFIRMATION_REQUIRED: 'CONFIRMATION_REQUIRED',
   // Too many wrong passwords for one number; details.retryAfter (seconds).
   ACCOUNT_LOCKED: 'ACCOUNT_LOCKED',
   // A cookie-authenticated request (refresh, logout) without the custom
