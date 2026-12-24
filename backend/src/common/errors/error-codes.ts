@@ -118,6 +118,8 @@ export const ErrorCodes = {
   TICKET_CLOSED: 'TICKET_CLOSED',
   TICKET_COOLDOWN: 'TICKET_COOLDOWN',
   TICKET_LIMIT_REACHED: 'TICKET_LIMIT_REACHED',
+
+  ADDRESS_LIMIT_REACHED: 'ADDRESS_LIMIT_REACHED',
 } as const;
 
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];

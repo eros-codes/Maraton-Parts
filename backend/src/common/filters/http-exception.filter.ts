@@ -1,5 +1,6 @@
 import {
   ArgumentsHost,
+  BadRequestException,
   Catch,
   ExceptionFilter,
   HttpException,
@@ -8,17 +9,36 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import * as Sentry from '@sentry/nestjs';
+import { loggableUrl } from '../logging/http-log';
+import { isUnstorableValueError } from '../database/mysql-errors';
 import { ErrorCodes, STATUS_FALLBACK_CODES } from '../errors/error-codes';
+
+// The database refusing a value - null where there must be one, too long, out
+// of range - is the request's fault, not the server's. The DTOs catch nearly
+// all of it first; whatever slips past them is answered as the bad request
+// it is instead of a 500.
+function asBadRequest(
+  thrown: unknown,
+  request: Request,
+  logger: Logger,
+): unknown {
+  if (!isUnstorableValueError(thrown)) return thrown;
+  logger.warn(
+    `${request?.method} ${request?.path}: the database refused a value`,
+  );
+  return new BadRequestException('A value in the request cannot be stored');
+}
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger('ExceptionFilter');
 
-  catch(exception: unknown, host: ArgumentsHost) {
+  catch(thrown: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
 
+    const exception = asBadRequest(thrown, request, this.logger);
     const isHttpException = exception instanceof HttpException;
     const statusCode = isHttpException
       ? exception.getStatus()
@@ -90,7 +110,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       driverError?: { code?: string };
     };
     const where = request
-      ? `${request.method} ${request.url}`
+      ? `${request.method} ${loggableUrl(request.url)}`
       : 'unknown route';
     const name = error?.name ?? typeof exception;
     const driverCode = error?.driverError?.code ?? error?.code;

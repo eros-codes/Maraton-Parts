@@ -156,7 +156,9 @@ export class ProductsController {
           ),
       ),
     ].slice(0, 100);
-    const prices = await this.productsService.wholesalePrices(parsed);
+    const prices = await this.productsService.wholesalePrices(parsed, {
+      includeDrafts: isAdmin,
+    });
     return { data: prices, message: 'Wholesale prices' };
   }
 

@@ -1,3 +1,4 @@
+import { maskMobile } from '../common/logging/http-log';
 import {
   Injectable,
   Logger,
@@ -145,7 +146,9 @@ export class SmsService {
       PRODUCT: product,
     });
     if (!result.delivered) {
-      this.logger.error(`Back-in-stock SMS to ${mobile}: ${result.error}`);
+      this.logger.error(
+        `Back-in-stock SMS to ${maskMobile(mobile)}: ${result.error}`,
+      );
     }
     return result.delivered;
   }

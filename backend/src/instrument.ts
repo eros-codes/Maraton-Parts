@@ -21,10 +21,11 @@ if (process.env.SENTRY_DSN) {
       if (event.request) {
         delete event.request.data;
         delete event.request.cookies;
-        if (event.request.headers) {
-          delete event.request.headers.authorization;
-          delete event.request.headers.cookie;
-        }
+        // The panel searches customers by mobile number, and any header may
+        // carry a credential.
+        delete event.request.query_string;
+        delete event.request.headers;
+        event.request.url = event.request.url?.split('?')[0];
       }
       return event;
     },

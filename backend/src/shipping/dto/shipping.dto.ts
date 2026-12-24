@@ -1,5 +1,5 @@
+import { PatchType } from '../../common/validation/patch-type';
 import { Transform, Type } from 'class-transformer';
-import { PartialType } from '@nestjs/mapped-types';
 import {
   ArrayMaxSize,
   IsArray,
@@ -68,7 +68,7 @@ export class CreateShippingMethodDto {
   sort_order?: number;
 }
 
-export class UpdateShippingMethodDto extends PartialType(
+export class UpdateShippingMethodDto extends PatchType(
   CreateShippingMethodDto,
 ) {}
 
@@ -91,7 +91,7 @@ export class CreateShippingZoneDto {
   is_default?: boolean;
 }
 
-export class UpdateShippingZoneDto extends PartialType(CreateShippingZoneDto) {}
+export class UpdateShippingZoneDto extends PatchType(CreateShippingZoneDto) {}
 
 export class UpsertShippingRateDto {
   @IsInt()

@@ -1,3 +1,4 @@
+import { Address } from '../address/entities/address.entity';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
@@ -276,16 +277,21 @@ describe('UsersService', () => {
         id: 5,
         mobile: '09121234567',
       });
-      userRepository.update.mockResolvedValue({ affected: 1 });
-      userRepository.softDelete.mockResolvedValue({ affected: 1 });
+      manager.update = jest.fn();
+      manager.delete = jest.fn();
+      manager.softDelete = jest.fn();
 
       await service.remove(5);
 
-      const updateArg = userRepository.update.mock.calls[0][1];
+      const updateArg = manager.update.mock.calls[0][2];
       expect(updateArg.mobile).toBe('deleted_5');
       expect(updateArg.display_name).toBe('Deleted User');
       expect(updateArg.password).toBeDefined();
-      expect(userRepository.softDelete).toHaveBeenCalledWith(5);
+      expect(updateArg.partner_business_name).toBeNull();
+      expect(manager.delete).toHaveBeenCalledWith(Address, {
+        user: { id: 5 },
+      });
+      expect(manager.softDelete).toHaveBeenCalledWith(User, { id: 5 });
     });
 
     it('deletes refresh tokens explicitly, since soft-delete never triggers CASCADE', async () => {
@@ -293,8 +299,9 @@ describe('UsersService', () => {
         id: 5,
         mobile: '09121234567',
       });
-      userRepository.update.mockResolvedValue({ affected: 1 });
-      userRepository.softDelete.mockResolvedValue({ affected: 1 });
+      manager.update = jest.fn();
+      manager.delete = jest.fn();
+      manager.softDelete = jest.fn();
 
       await service.remove(5);
 

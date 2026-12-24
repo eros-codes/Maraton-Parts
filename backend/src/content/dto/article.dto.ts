@@ -1,4 +1,4 @@
-import { PartialType } from '@nestjs/mapped-types';
+import { PatchType } from '../../common/validation/patch-type';
 import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -86,4 +86,4 @@ export class CreateArticleDto {
   is_active?: boolean;
 }
 
-export class UpdateArticleDto extends PartialType(CreateArticleDto) {}
+export class UpdateArticleDto extends PatchType(CreateArticleDto) {}

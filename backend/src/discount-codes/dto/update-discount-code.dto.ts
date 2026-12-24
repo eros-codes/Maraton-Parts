@@ -1,4 +1,4 @@
-import { PartialType } from '@nestjs/mapped-types';
+import { PatchType } from '../../common/validation/patch-type';
 import { CreateDiscountCodeDto } from './create-discount-code.dto';
 
-export class UpdateDiscountCodeDto extends PartialType(CreateDiscountCodeDto) {}
+export class UpdateDiscountCodeDto extends PatchType(CreateDiscountCodeDto) {}

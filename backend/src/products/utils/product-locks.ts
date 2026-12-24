@@ -36,7 +36,8 @@ export function assertPublished(product: Product): void {
   if (!product.is_published) {
     throw AppError.badRequest(
       ErrorCodes.PRODUCT_NOT_FOR_SALE,
-      `${product.title} is not for sale`,
+      // Never its title: this is a product nobody is meant to know of yet.
+      'This product is not for sale',
       { productId: product.id },
     );
   }

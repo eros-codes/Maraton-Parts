@@ -215,12 +215,16 @@ export class ProductsService {
   // panel. Products with no wholesale price come back with price null.
   async wholesalePrices(
     ids: number[],
+    options: ProductViewOptions = {},
   ): Promise<
     Array<{ productId: number; price: number | null; minQty: number }>
   > {
     if (!ids.length) return [];
     const rows = await this.productsRepository.find({
-      where: { id: In(ids) },
+      where: {
+        id: In(ids),
+        ...(options.includeDrafts ? {} : { is_published: true }),
+      },
       select: { id: true, wholesale_price: true, wholesale_min_qty: true },
     });
     return rows.map((row) => ({
@@ -499,7 +503,7 @@ export class ProductsService {
     if (sale_ends_at !== undefined)
       changes.sale_ends_at =
         sale_ends_at === null ? null : new Date(sale_ends_at);
-    if (slug !== undefined) {
+    if (slug != null) {
       const nextSlug = slugify(slug);
       if (!nextSlug) {
         throw new BadRequestException('That slug has no usable characters');
@@ -1056,7 +1060,7 @@ export class ProductsService {
   // part of one that earns its keep on a product page.
   async related(productId: number, limit = 8): Promise<Product[]> {
     const product = await this.productsRepository.findOne({
-      where: { id: productId },
+      where: { id: productId, is_published: true },
       relations: { categories: true, brand: true },
     });
     if (!product) {

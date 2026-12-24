@@ -89,7 +89,7 @@ export class CategoriesService {
       parent?: Category | null;
     } = {};
     if (title !== undefined) changes.title = title;
-    if (slug !== undefined) changes.slug = this.buildSlug(slug, slug);
+    if (slug != null) changes.slug = this.buildSlug(slug, slug);
     // null moves it back to the top level. It used to be looked up as a
     // category id like any other and answered 404, so a sub-category could
     // never be made a top-level one again.

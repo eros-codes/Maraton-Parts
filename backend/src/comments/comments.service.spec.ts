@@ -58,7 +58,7 @@ describe('CommentsService', () => {
       update: jest.fn().mockResolvedValue({ affected: 1 }),
     };
     manager = {
-      findOne: jest.fn().mockResolvedValue({ id: 1 }),
+      findOne: jest.fn().mockResolvedValue({ id: 1, is_published: true }),
       createQueryBuilder: jest.fn(() => txQb),
       insert: jest.fn().mockResolvedValue({ identifiers: [{ id: 1 }] }),
       update: jest.fn(),

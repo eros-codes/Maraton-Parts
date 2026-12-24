@@ -72,7 +72,12 @@ import { Articles1792100000000 } from './migrations/1792100000000-Articles';
 import { SiteSettings1792200000000 } from './migrations/1792200000000-SiteSettings';
 import { ArticleLinks1792300000000 } from './migrations/1792300000000-ArticleLinks';
 
+import { httpLogSerializers } from './common/logging/http-log';
+import { BoundedMap } from './common/cache/bounded-map';
 import { AdminConfirmationModule } from './common/security/admin-confirmation';
+
+// Catalogue answers kept at once; the largest is about 60 KB.
+const CATALOG_CACHE_ENTRIES = 500;
 
 @Module({
   imports: [
@@ -88,6 +93,7 @@ import { AdminConfirmationModule } from './common/security/admin-confirmation';
           process.env.NODE_ENV !== 'production'
             ? { target: 'pino-pretty', options: { singleLine: true } }
             : undefined,
+        serializers: httpLogSerializers,
         // The refresh token rides in a cookie both ways: the browser sends
         // it back in `cookie` and login/refresh hand out a new one in
         // `set-cookie`. Logged as-is, every request line carried a 30-day
@@ -124,6 +130,7 @@ import { AdminConfirmationModule } from './common/security/admin-confirmation';
     CacheModule.register({
       isGlobal: true,
       ttl: 60000,
+      stores: [new BoundedMap(CATALOG_CACHE_ENTRIES)],
     }),
     CatalogCacheModule,
     StorageModule,

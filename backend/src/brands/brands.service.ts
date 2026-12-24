@@ -78,7 +78,7 @@ export class BrandsService {
   async update(id: number, updateBrandDto: UpdateBrandDto): Promise<Brand> {
     const brand = await this.findOne(id);
     const nextSlug =
-      updateBrandDto.slug !== undefined
+      updateBrandDto.slug != null
         ? slugify(updateBrandDto.slug)
         : updateBrandDto.title !== undefined && !updateBrandDto.slug
           ? brand.slug

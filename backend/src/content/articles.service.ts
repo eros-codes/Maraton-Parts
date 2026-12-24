@@ -132,7 +132,7 @@ export class ArticlesService {
     productIds?: number[];
   }): Promise<Partial<Pick<Article, 'categories' | 'products'>>> {
     const links: Partial<Pick<Article, 'categories' | 'products'>> = {};
-    if (dto.categoryIds !== undefined) {
+    if (dto.categoryIds != null) {
       const found = dto.categoryIds.length
         ? await this.dataSource
             .getRepository(Category)
@@ -146,7 +146,7 @@ export class ArticlesService {
       }
       links.categories = found;
     }
-    if (dto.productIds !== undefined) {
+    if (dto.productIds != null) {
       const found = dto.productIds.length
         ? await this.dataSource
             .getRepository(Product)

@@ -1,5 +1,5 @@
+import { PatchType } from '../../common/validation/patch-type';
 import { Transform, Type } from 'class-transformer';
-import { PartialType } from '@nestjs/mapped-types';
 import {
   ArrayMaxSize,
   IsArray,
@@ -58,7 +58,7 @@ export class CreateAttributeOptionDto {
   numeric_value?: number;
 }
 
-export class UpdateAttributeOptionDto extends PartialType(
+export class UpdateAttributeOptionDto extends PatchType(
   CreateAttributeOptionDto,
 ) {}
 
@@ -107,7 +107,7 @@ export class CreateAttributeDto {
   options?: CreateAttributeOptionDto[];
 }
 
-export class UpdateAttributeDto extends PartialType(CreateAttributeDto) {}
+export class UpdateAttributeDto extends PatchType(CreateAttributeDto) {}
 
 export class AttachAttributeToCategoryDto {
   @IsInt()

@@ -1352,7 +1352,7 @@ export class OrdersService {
     if (hidden) {
       throw AppError.badRequest(
         ErrorCodes.PRODUCT_NOT_FOR_SALE,
-        `${hidden.title} is not for sale`,
+        'A product in this order is not for sale',
         { productId: hidden.id },
       );
     }

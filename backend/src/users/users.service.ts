@@ -32,6 +32,8 @@ import { escapeLikePattern } from '../products/utils/product-search';
 import { toAsciiDigits } from '../common/validation/normalize';
 import { ErrorCodes } from '../common/errors/error-codes';
 import { isDuplicateEntryError } from '../common/database/mysql-errors';
+import { Address } from '../address/entities/address.entity';
+import { StockAlert } from '../products/entities/stock-alert.entity';
 
 const mobileTaken = () =>
   AppError.conflict(
@@ -429,12 +431,27 @@ export class UsersService {
     }
 
     const anonymizedPassword = await bcrypt.hash(randomUUID(), 10);
-    await this.userRepository.update(id, {
-      mobile: `deleted_${id}`,
-      display_name: 'Deleted User',
-      password: anonymizedPassword,
+    await this.dataSource.transaction(async (manager) => {
+      await manager.update(
+        User,
+        { id },
+        {
+          mobile: `deleted_${id}`,
+          display_name: 'Deleted User',
+          password: anonymizedPassword,
+          partner_status: PartnerStatus.None,
+          partner_business_name: null,
+          partner_note: null,
+          partner_review_note: null,
+        },
+      );
+      // Their home and phone go too, and nobody is left to text about
+      // stock. Orders keep the copy of the address they were sent to, which
+      // the shop's books need.
+      await manager.delete(Address, { user: { id } });
+      await manager.delete(StockAlert, { user_id: id });
+      await manager.softDelete(User, { id });
     });
-    await this.userRepository.softDelete(id);
 
     await this.refreshTokenRepository.delete({ user: { id } });
     await this.auditService.record({

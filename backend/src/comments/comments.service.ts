@@ -16,8 +16,12 @@ import { UpdateCommentDto } from './dto/update-comment.dto';
 import { UpdateCommentStatusDto } from './dto/update-comment-status.dto';
 import { FilterCommentDto } from './dto/filter-comment.dto';
 import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
-import { lockActiveProduct } from '../products/utils/product-locks';
+import {
+  assertPublished,
+  lockActiveProduct,
+} from '../products/utils/product-locks';
 import { lockUserRow } from '../users/utils/lock-user-row';
+import { toAsciiDigits } from '../common/validation/normalize';
 import { Product } from '../products/entities/product.entity';
 import {
   CatalogCacheScope,
@@ -30,6 +34,20 @@ export interface CommentViewer {
 }
 
 export const ANONYMOUS_VIEWER: CommentViewer = { userId: null, isAdmin: false };
+
+// Reviews are public, and plenty of people sign up with their mobile number
+// as their name. The storefront shows its own wording for a missing name.
+const MOBILE_IN_NAME = /(?:\+98|0098|0)?9\d{9}/;
+
+function withoutPhoneNumber(comment: Comment, viewer: CommentViewer): Comment {
+  const name = comment.user?.display_name;
+  if (viewer.isAdmin || !name) return comment;
+  const digits = toAsciiDigits(name).replace(/[\s\-._‌]/g, '');
+  if (MOBILE_IN_NAME.test(digits)) {
+    (comment.user as { display_name: string | null }).display_name = null;
+  }
+  return comment;
+}
 
 @Injectable()
 export class CommentsService {
@@ -59,7 +77,9 @@ export class CommentsService {
     }
 
     const commentId = await this.dataSource.transaction(async (manager) => {
-      await lockActiveProduct(manager, productId, 'pessimistic_read');
+      assertPublished(
+        await lockActiveProduct(manager, productId, 'pessimistic_read'),
+      );
       await lockUserRow(manager, userId);
 
       if (isReply) {
@@ -137,12 +157,13 @@ export class CommentsService {
       commentQuery.andWhere('comment.rate = :rate', { rate });
     }
 
-    return commentQuery
+    const comments = await commentQuery
       .orderBy('comment.created_at', 'DESC')
       .addOrderBy('comment.id', 'DESC')
       .offset((page - 1) * limit)
       .limit(limit)
       .getMany();
+    return comments.map((comment) => withoutPhoneNumber(comment, viewer));
   }
 
   async findReplies(
@@ -159,13 +180,14 @@ export class CommentsService {
     }
 
     const { page, limit } = query;
-    return this.visibleComments(viewer)
+    const comments = await this.visibleComments(viewer)
       .andWhere('parent.id = :parentId', { parentId })
       .orderBy('comment.created_at', 'ASC')
       .addOrderBy('comment.id', 'ASC')
       .offset((page - 1) * limit)
       .limit(limit)
       .getMany();
+    return comments.map((comment) => withoutPhoneNumber(comment, viewer));
   }
 
   async findOne(id: number, viewer: CommentViewer): Promise<Comment> {
@@ -173,7 +195,7 @@ export class CommentsService {
       .andWhere('comment.id = :id', { id })
       .getOne();
     if (!comment) throw new NotFoundException(`Comment ${id} not found`);
-    return comment;
+    return withoutPhoneNumber(comment, viewer);
   }
 
   async update(
@@ -327,6 +349,9 @@ export class CommentsService {
       .where('comment.deleted_at IS NULL');
 
     if (!viewer.isAdmin) {
+      // A product taken off the shop takes its reviews along - they carry
+      // its title.
+      commentQuery.andWhere('product.is_published = TRUE');
       if (viewer.userId) {
         commentQuery.andWhere(
           '(comment.status = :approved OR user.id = :viewerId)',

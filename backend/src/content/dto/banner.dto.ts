@@ -1,4 +1,4 @@
-import { PartialType } from '@nestjs/mapped-types';
+import { PatchType } from '../../common/validation/patch-type';
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
@@ -68,4 +68,4 @@ export class CreateBannerDto {
   is_active?: boolean;
 }
 
-export class UpdateBannerDto extends PartialType(CreateBannerDto) {}
+export class UpdateBannerDto extends PatchType(CreateBannerDto) {}

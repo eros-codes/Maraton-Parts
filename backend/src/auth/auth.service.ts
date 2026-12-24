@@ -499,7 +499,7 @@ export class AuthService {
     try {
       user = await this.userService.createWithHashedPassword({
         mobile: otp.mobile,
-        display_name: otp.displayName ?? otp.mobile,
+        display_name: otp.displayName ?? 'کاربر ماراتون پارتز',
         hashedPassword: otp.hashedPassword ?? '',
         role: userRoleEnum.NormalUser,
       });

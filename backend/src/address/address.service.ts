@@ -5,6 +5,11 @@ import { Address } from './entities/address.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { User } from '../users/entities/user.entity';
+import { lockUserRow } from '../users/utils/lock-user-row';
+import { AppError } from '../common/errors/app-error';
+import { ErrorCodes } from '../common/errors/error-codes';
+
+const MAX_ADDRESSES_PER_USER = 20;
 
 @Injectable()
 export class AddressService {
@@ -19,13 +24,21 @@ export class AddressService {
     userId: number,
     createAddressDto: CreateAddressDto,
   ): Promise<Address> {
-    const user = await this.userRepository.findOneBy({ id: userId });
-    if (!user) throw new NotFoundException(`User ${userId} Not Found`);
-    const address = this.addressRepository.create({
-      ...createAddressDto,
-      user,
+    return this.userRepository.manager.transaction(async (manager) => {
+      // Locked, so requests sent together cannot all count 19.
+      await lockUserRow(manager, userId);
+      const addresses = manager.getRepository(Address);
+      const count = await addresses.countBy({ user: { id: userId } });
+      if (count >= MAX_ADDRESSES_PER_USER) {
+        throw AppError.conflict(
+          ErrorCodes.ADDRESS_LIMIT_REACHED,
+          `An account keeps at most ${MAX_ADDRESSES_PER_USER} addresses`,
+          { limit: MAX_ADDRESSES_PER_USER },
+        );
+      }
+      const user = await manager.findOneByOrFail(User, { id: userId });
+      return addresses.save(addresses.create({ ...createAddressDto, user }));
     });
-    return this.addressRepository.save(address);
   }
 
   async findAll(userId: number): Promise<Address[]> {

@@ -1,4 +1,5 @@
 import {
+  ArgumentMetadata,
   BadRequestException,
   ValidationError,
   ValidationPipe,
@@ -308,11 +309,34 @@ export function toFieldErrors(
   return out;
 }
 
+// A body that is a list goes through Nest's pipe unchecked where one object is
+// expected, and an object standing in for a number ({"toString": 1}) throws
+// while it is being converted. Both are bad requests, not server errors.
+class StrictValidationPipe extends ValidationPipe {
+  async transform(value: unknown, metadata: ArgumentMetadata) {
+    if (
+      metadata.type === 'body' &&
+      Array.isArray(value) &&
+      metadata.metatype !== Array
+    ) {
+      throw new BadRequestException('The request body must be an object');
+    }
+    try {
+      return (await super.transform(value, metadata)) as unknown;
+    } catch (error) {
+      if (error instanceof TypeError) {
+        throw new BadRequestException('A value in the request is malformed');
+      }
+      throw error;
+    }
+  }
+}
+
 // The single place the global pipe is configured. main.ts and the e2e
 // harness both build it from here, so the tests can never drift from what
 // production runs.
 export function createValidationPipe(): ValidationPipe {
-  return new ValidationPipe({
+  return new StrictValidationPipe({
     whitelist: true,
     forbidNonWhitelisted: true,
     transform: true,
