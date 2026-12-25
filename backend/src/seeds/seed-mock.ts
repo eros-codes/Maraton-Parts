@@ -299,9 +299,9 @@ const TICKETS: Array<{
   {
     title: 'تسمه تایم ۲۰۶ تیپ ۵',
     subject: 'استعلام قطعه',
-    question: 'برای ۲۰۶ تیپ ۵ کدوم تسمه رو باید بگیرم؟ ۱۰۴ یا ۱۳۲ دندانه؟',
+    question: 'برای ۲۰۶ تیپ ۵ کدوم تسمه رو باید بگیرم؟ ۱۰۴ یا ۱۳۴ دندانه؟',
     answer:
-      'تیپ ۵ و ۶ موتور TU5 دارند و تسمه‌ی دایکو 94997 (۱۳۲ دندانه) مناسب آن‌هاست. ۱۰۴ دندانه برای تیپ ۲ و ۳ است.',
+      'تیپ ۵ و ۶ موتور TU5 دارند و تسمه‌ی دایکو 94957 (۱۳۴ دندانه) مناسب آن‌هاست. ۱۰۴ دندانه برای تیپ ۲ و ۳ است.',
     status: TicketStatusEnum.Closed,
   },
   {
@@ -397,6 +397,8 @@ async function seed() {
 
   try {
     const products = await dataSource.getRepository(Product).find({
+      // One without a price yet is not on the shop: nobody bought it.
+      where: { is_published: true },
       relations: { categories: true },
     });
     if (products.length === 0) {

@@ -33,7 +33,7 @@ import {
 } from './catalog/catalog-data';
 
 // Maraton Parts' catalogue: the bearing and timing-belt categories, a
-// "by car" tree, the brands, and 70 products with their specs and photos.
+// "by car" tree, the brands, and the products with their specs and photos.
 //
 // Two ways to run it:
 //
@@ -187,10 +187,16 @@ async function seed() {
       );
 
     const partNumber = await attribute(
-      'شماره فنی',
+      'کد فنی',
       'part-number',
       AttributeTypeEnum.Text,
     );
+    const daycoNumber = await attribute(
+      'شماره دایکو',
+      'dayco-number',
+      AttributeTypeEnum.Text,
+    );
+    const material = await attribute('جنس', 'material', AttributeTypeEnum.Text);
     const origin = await attribute(
       'کشور سازنده',
       'origin',
@@ -238,7 +244,16 @@ async function seed() {
     );
 
     const bearingSpecs = [partNumber, origin, fits, perCarton, warranty];
-    const beltSpecs = [partNumber, origin, fits, teeth, width, warranty];
+    const beltSpecs = [
+      partNumber,
+      daycoNumber,
+      origin,
+      fits,
+      material,
+      teeth,
+      width,
+      warranty,
+    ];
     for (const node of CATEGORY_TREE) {
       if (node.slug === 'by-car') continue;
       // A parent with no children takes the specs itself.
@@ -294,19 +309,20 @@ async function seed() {
       index % 17 === 5 ? 0 : index % 11 === 3 ? 3 : 12 + ((index * 37) % 140);
 
     for (const [index, item] of CATALOGUE.entries()) {
+      const ready = item.price !== null;
+      const price = item.price ?? 0;
       const salePrice = item.salePercent
-        ? Math.round((item.price * (100 - item.salePercent)) / 100 / 1000) *
-          1000
+        ? Math.round((price * (100 - item.salePercent)) / 100 / 1000) * 1000
         : null;
       const product = await products.save(
         products.create({
           title: item.title,
           slug: item.slug,
           description: describe(item),
-          price: item.price,
+          price,
           sale_price: salePrice,
           weight_grams: item.weightGrams,
-          stock: stockFor(index),
+          stock: ready ? stockFor(index) : 0,
           brand: brandBySlug.get(item.brand) ?? null,
           categories: [
             categoryBySlug.get(item.category)!,
@@ -315,7 +331,7 @@ async function seed() {
             ),
             ...item.cars.map((key) => categoryBySlug.get(`car-${key}`)!),
           ],
-          is_published: true,
+          is_published: ready,
         }),
       );
 
@@ -337,8 +353,17 @@ async function seed() {
               : 'اصالت و سلامت فیزیکی کالا',
         },
       ];
-      if (item.cars.length) {
-        specs.push({ attribute: fits, value_text: carTitles(item) });
+      if (item.fits || item.cars.length) {
+        specs.push({
+          attribute: fits,
+          value_text: item.fits ?? carTitles(item),
+        });
+      }
+      if (item.daycoNumber) {
+        specs.push({ attribute: daycoNumber, value_text: item.daycoNumber });
+      }
+      if (item.material) {
+        specs.push({ attribute: material, value_text: item.material });
       }
       if (item.perCarton) {
         specs.push({

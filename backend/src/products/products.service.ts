@@ -90,6 +90,13 @@ export interface ProductFacet {
 
 // Where product videos live in the upload storage.
 const PRODUCT_VIDEOS_FOLDER = 'products/videos';
+// Pictures as the panel arranged them; specs in the order they were defined,
+// the part's code first, instead of however MySQL happened to read them.
+const SHOWN_ORDER = {
+  images: { order: 'ASC' },
+  attributeValues: { attribute: { id: 'ASC' } },
+} as const;
+
 @Injectable()
 export class ProductsService {
   constructor(
@@ -429,7 +436,7 @@ export class ProductsService {
         brand: true,
         attributeValues: { attribute: true, option: true },
       },
-      order: { images: { order: 'ASC' } },
+      order: SHOWN_ORDER,
     });
     // A draft answers exactly like a product that does not exist: its id,
     // price and description are the shop's unreleased work.
@@ -450,7 +457,7 @@ export class ProductsService {
         brand: true,
         attributeValues: { attribute: true, option: true },
       },
-      order: { images: { order: 'ASC' } },
+      order: SHOWN_ORDER,
     });
     if (!product || (!product.is_published && !options.includeDrafts)) {
       throw new NotFoundException(`Product "${slug}" not found`);

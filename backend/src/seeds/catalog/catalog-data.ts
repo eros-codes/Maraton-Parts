@@ -3,8 +3,8 @@
 // Bearings: the IBTICO price list (59 rows, in its own order and wording).
 // The list's prices are in rials; here they are tomans, the unit the shop
 // stores. Rows 1-30 came without a price column and are priced at the same
-// level from the market. Belts: the Dayco belts in the shop's photos, by the
-// part number printed on each.
+// level from the market. Belts: the shop owner's own list of codes and cars
+// (December 2026), matched to his photos by what is printed on each belt.
 //
 // Pictures are files in ./images. Where the shop has no photo of a part
 // itself, it shows a photo of the same kind of part (a tapered roller set
@@ -17,7 +17,9 @@ export type CarKey =
   | 'peugeot-206'
   | 'peykan'
   | 'nissan'
-  | 'l90';
+  | 'l90'
+  | 'xantia'
+  | 'mvm';
 
 export const CARS: Array<{ key: CarKey; title: string }> = [
   { key: 'pride', title: 'پراید' },
@@ -26,7 +28,9 @@ export const CARS: Array<{ key: CarKey; title: string }> = [
   { key: 'peugeot-206', title: 'پژو ۲۰۶' },
   { key: 'peykan', title: 'پیکان و وانت آریسان' },
   { key: 'nissan', title: 'نیسان وانت' },
-  { key: 'l90', title: 'رنو ال ۹۰ و ساندرو' },
+  { key: 'l90', title: 'رنو ال ۹۰، ساندرو و مگان' },
+  { key: 'xantia', title: 'سیتروئن زانتیا' },
+  { key: 'mvm', title: 'ام‌وی‌ام و چری' },
 ];
 
 export interface CategoryNode {
@@ -110,12 +114,21 @@ export interface CatalogProduct {
   cars: CarKey[];
   // How many come in one carton, from the price list.
   perCarton?: number;
-  price: number;
+  // null: not known yet. The product is made, but kept off the shop with
+  // nothing in stock until its price is typed in the panel.
+  price: number | null;
   // Off for a while, to show sale prices on the storefront.
   salePercent?: number;
   images: string[];
   weightGrams: number;
-  // Belts only.
+  // Belts only. The number Dayco sells it under; partNumber is the code the
+  // shop goes by (teeth, profile, width).
+  daycoNumber?: string;
+  // The cars in the owner's words, narrower than the car categories.
+  fits?: string;
+  // What the belt is for, as the description names it.
+  beltFor?: string;
+  material?: string;
   teeth?: number;
   widthMm?: number;
   // A note the description adds (a roll of ten, an ABS ring...).
@@ -163,7 +176,7 @@ const bearing = (
 export const BEARINGS: CatalogProduct[] = [
   // ---------- بلبرینگ‌های چرخ ----------
   bearing(1, 'DAC35650035 ZZ', 'بلبرینگ یک تکه چرخ جلو پراید و تیبا', 'wheel-bearings', 'wheel-ball', ['pride', 'tiba'], 48, 720_000, ['dac-206'], 420),
-  bearing(2, 'DAC42820036 ZZ', 'بلبرینگ چرخ جلو پژو 405، سمند، پرشیا، زانتیا', 'wheel-bearings', 'wheel-ball', ['peugeot-405'], 27, 980_000, ['dac-405', 'box-ibtico'], 780, { salePercent: 8 }),
+  bearing(2, 'DAC42820036 ZZ', 'بلبرینگ چرخ جلو پژو 405، سمند، پرشیا، زانتیا', 'wheel-bearings', 'wheel-ball', ['peugeot-405', 'xantia'], 27, 980_000, ['dac-405', 'box-ibtico'], 780, { salePercent: 8 }),
   bearing(3, 'DAC377233 ZZ', 'بلبرینگ چرخ جلو 206 تیپ 2و3، کوییک، ساینا', 'wheel-bearings', 'wheel-ball', ['peugeot-206', 'tiba'], 42, 860_000, ['dac-206', 'box-ibtico'], 520),
   bearing(4, 'DU255237', 'بلبرینگ چرخ عقب 206 تیپ 2و3', 'wheel-bearings', 'wheel-ball', ['peugeot-206'], 76, 520_000, ['wheel-du255237', 'box-du255237'], 300),
   bearing(5, '11949/10 + 44649/10', 'کیت چرخ عقب پراید و جلو پیکان', 'wheel-bearings', 'wheel-roller', ['pride', 'peykan'], 75, 390_000, ['tapered-kit-a'], 260, { note: 'دو رولبرینگ مخروطی، یک جفت کامل برای یک چرخ.' }),
@@ -237,21 +250,46 @@ export const BEARINGS: CatalogProduct[] = [
   bearing(59, 'GT309-B10', 'بلبرینگ هرزگرد 206 سوراخ کوچک فابریکی', 'other-bearings', 'idler', ['peugeot-206'], 210, 564_000, ['tensioner-vkm74200'], 240),
 ];
 
+// In the owner's words (his message for the Samand belt, meant for all of
+// them); only the spacing and the name change.
+const beltDescription = (beltFor: string): string =>
+  [
+    'تسمه تایم‌ها برای موتورهای دیزلی و بنزینی طراحی شده‌اند و روی وسایل نقلیه و وسایل نقلیه‌ی تجاری نصب می‌شوند.',
+    'استفاده از تسمه تایم‌های اصلی باعث عدم آسیب به موتور خودرو و آرامش خاطر در هنگام رانندگی می‌شود.',
+    `ویژگی‌های تسمه تایم ${beltFor} عبارتند از:`,
+    [
+      '• اصل و با دوام',
+      '• مقاوم در برابر سایش',
+      '• مقاوم در برابر حرارت',
+      '• ساخته شده از مواد HNBR',
+      '• عمر مفید ۶۰٬۰۰۰ کیلومتر',
+    ].join('\n'),
+  ].join('\n\n');
+
+const HNBR = 'HNBR';
+
 const belt = (
+  daycoNumber: string | undefined,
   partNumber: string,
   title: string,
+  beltFor: string,
+  fits: string,
   cars: CarKey[],
-  price: number,
+  price: number | null,
   images: string[],
   extra: Partial<CatalogProduct> = {},
 ): CatalogProduct => ({
-  slug: `dayco-${partNumber.toLowerCase()}`,
+  slug: `dayco-${(daycoNumber ?? partNumber).toLowerCase()}`,
   partNumber,
-  title: `${title} دایکو ${partNumber}`,
+  daycoNumber,
+  title: `${title} دایکو ${daycoNumber ?? partNumber}`,
+  beltFor,
+  fits,
   category: 'timing-belt-single',
   kind: 'belt',
   brand: 'dayco',
   origin: 'ایتالیا',
+  material: HNBR,
   cars,
   price,
   images,
@@ -259,42 +297,37 @@ const belt = (
   ...extra,
 });
 
-// One line per row, like the price list it comes from.
+// The code says it all: 114RP170H is 114 teeth and 17.0 mm wide. A belt one
+// tooth off ruins the engine, so the car comes from the owner's list and the
+// photo from the number printed on the belt - never from a guess.
 // prettier-ignore
 export const BELTS: CatalogProduct[] = [
-  belt('94324', 'تسمه تایم پراید و تیبا', ['pride', 'tiba'], 960_000, ['belt-94324-a', 'belt-94324-b']),
-  belt('94187', 'تسمه تایم پژو 405، پارس و سمند (موتور XU7)', ['peugeot-405'], 1_240_000, ['belt-94187', 'poster-dayco-xu7'], { teeth: 114, widthMm: 17, salePercent: 7 }),
-  belt('94862', 'تسمه تایم پژو 206 تیپ 2 و 3 (موتور TU3)', ['peugeot-206'], 1_040_000, ['belt-94862'], { teeth: 104, widthMm: 17 }),
-  belt('94997', 'تسمه تایم پژو 206 تیپ 5، رانا و پارس (موتور TU5)', ['peugeot-206', 'peugeot-405'], 1_420_000, ['belt-94997'], { teeth: 132, widthMm: 27 }),
-  belt('94741', 'تسمه تایم رنو ال 90 و ساندرو', ['l90'], 1_760_000, ['belt-94741-a', 'belt-94741-b'], { teeth: 127, widthMm: 25.4 }),
-  belt('94327', 'تسمه تایم کوییک و ساینا', ['tiba'], 990_000, ['belt-94327-a', 'belt-94327-b']),
-  belt('94224', 'تسمه تایم سمند و دنا (موتور EF7)', ['peugeot-405'], 1_990_000, ['belt-94224']),
-  belt('94657', 'تسمه تایم سیتروئن زانتیا ۲۰۰۰', [], 1_840_000, ['belt-94657']),
-  {
-    slug: 'kit-pride-dayco-94324-vkm74200',
-    partNumber: '94324 + VKM74200',
-    title: 'کیت تسمه تایم پراید (تسمه دایکو 94324 + بلبرینگ VKM74200)',
-    category: 'timing-belt-kits',
-    kind: 'belt-kit',
-    brand: 'dayco',
-    origin: 'ایتالیا',
-    cars: ['pride', 'tiba'],
-    price: 1_400_000,
-    images: ['belt-94324-b', 'tensioner-vkm74200'],
-    weightGrams: 440,
-    note: 'تسمه تایم دایکو و بلبرینگ سفت‌کن IBTICO در یک بسته؛ هر دو را با هم عوض کنید.',
-  },
+  belt('94187', '114RP170H', 'تسمه تایم پژو 405، پارس و سمند معمولی (موتور XU7)', 'پژو ۴۰۵، پارس و سمند معمولی', 'پژو ۴۰۵، سمند معمولی و پژو پارس (موتور XU7)', ['peugeot-405'], 1_240_000, ['belt-94187-a', 'belt-94187-b', 'belt-94187-c', 'belt-94187-d', 'poster-dayco-xu7'], { teeth: 114, widthMm: 17, salePercent: 7 }),
+  belt('94862', '104RP170H', 'تسمه تایم پژو 206 تیپ 2 و 3', 'پژو ۲۰۶ تیپ ۲ و ۳', 'پژو ۲۰۶ تیپ ۲ و ۳', ['peugeot-206'], 1_040_000, ['belt-94862-a', 'belt-94862-b', 'belt-94862-c'], { teeth: 104, widthMm: 17 }),
+  belt('94957', '134RP254H2', 'تسمه تایم پژو 206 تیپ 5 (موتور TU5)', 'پژو ۲۰۶ تیپ ۵', 'پژو ۲۰۶ تیپ ۵ و ۶، ۲۰۷، پارس TU5، رانا، تارا، ۴۰۵ SLX و H30 کراس (موتور TU5)', ['peugeot-206', 'peugeot-405'], 1_420_000, ['belt-94957-a', 'belt-94957-b', 'belt-94957-c'], { teeth: 134, widthMm: 25.4 }),
+  belt('94741', '127SP254H', 'تسمه تایم سمند موتور ملی (EF7)', 'سمند موتور ملی', 'سمند موتور ملی (EF7)', ['peugeot-405'], 1_990_000, ['belt-94741-a', 'belt-94741-b', 'belt-94741-c', 'belt-94741-d'], { teeth: 127, widthMm: 25.4 }),
+  belt('94997', '132SP270HT', 'تسمه تایم رنو ال 90 و مگان 1600', 'رنو ال ۹۰ و مگان ۱۶۰۰', 'رنو ال ۹۰، ساندرو و مگان ۱۶۰۰', ['l90'], 1_760_000, ['belt-94997-a', 'belt-94997-b'], { teeth: 132, widthMm: 27 }),
+  belt('94224', '136RP254H', 'تسمه تایم سیتروئن زانتیا', 'سیتروئن زانتیا', 'سیتروئن زانتیا', ['xantia'], 1_840_000, ['belt-94224-a', 'belt-94224-b'], { teeth: 136, widthMm: 25.4 }),
+  belt('94324', '097SP216H', 'تسمه تایم MVM 315 و X22', 'MVM 315 و X22', 'MVM 315 و X22', ['mvm'], null, ['belt-94324-a', 'belt-94324-b'], { teeth: 97, widthMm: 21.6 }),
+  belt('94327', '173RHP254H', 'تسمه تایم MVM 530، 550، X33 و تیگو 5', 'MVM 530، 550، X33 و تیگو ۵', 'MVM 530، MVM 550، MVM X33 و چری تیگو ۵', ['mvm'], null, ['belt-94327-a', 'belt-94327-b', 'belt-94327-c'], { teeth: 173, widthMm: 25.4 }),
+  // On the owner's list, without a photo, a price or Dayco's number so far.
+  belt(undefined, '107RHP220H', 'تسمه تایم پراید و تیبا', 'پراید و تیبا', 'پراید و تیبا', ['pride', 'tiba'], null, [], { teeth: 107, widthMm: 22 }),
+  belt(undefined, '107YU254', 'تسمه تایم MVM 110 و ماتیز', 'MVM 110 و ماتیز', 'MVM 110 و ماتیز', ['mvm'], null, [], { teeth: 107, widthMm: 25.4 }),
+  belt(undefined, '137STP220H', 'تسمه تایم کیا ریو', 'کیا ریو', 'کیا ریو', [], null, [], { teeth: 137, widthMm: 22 }),
   {
     slug: 'kit-405-dayco-94187-vkm13100',
-    partNumber: '94187 + VKM13100',
+    partNumber: '114RP170H + VKM13100',
+    daycoNumber: '94187',
     title: 'کیت تسمه تایم پژو 405 و سمند XU7 (تسمه دایکو 94187 + بلبرینگ VKM13100)',
+    fits: 'پژو ۴۰۵، سمند معمولی و پژو پارس (موتور XU7)',
     category: 'timing-belt-kits',
     kind: 'belt-kit',
     brand: 'dayco',
     origin: 'ایتالیا',
+    material: HNBR,
     cars: ['peugeot-405'],
     price: 1_740_000,
-    images: ['poster-dayco-xu7', 'tensioner-vkm13100'],
+    images: ['belt-94187-a', 'tensioner-vkm13100'],
     weightGrams: 490,
     salePercent: 5,
     note: 'تسمه تایم دایکو و بلبرینگ سفت‌کن IBTICO در یک بسته؛ هر دو را با هم عوض کنید.',
@@ -369,11 +402,12 @@ const KIND_TEXT: Record<PartKind, string> = {
 
 // One description, written from the data. The product page shows the part
 // number, origin and fitment as specs, so the text is about the part
-// itself. The column holds 255 characters: lines are dropped from the end
-// until it fits.
+// itself. Bearings keep to a short text: lines are dropped from the end until
+// it fits. Belts have the owner's own.
 export const DESCRIPTION_MAX = 255;
 
 export function describe(product: CatalogProduct): string {
+  if (product.beltFor) return beltDescription(product.beltFor);
   const fits = product.cars
     .map((key) => CARS.find((car) => car.key === key)?.title)
     .filter(Boolean)

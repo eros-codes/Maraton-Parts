@@ -33,7 +33,9 @@ export class CreateProductDto {
   @Transform(trim)
   @IsString({ message: 'Description must be a string' })
   @IsNotEmpty({ message: 'Description cannot be empty' })
-  @MaxLength(255, { message: 'Description must be at most 255 characters' })
+  @MaxLength(2000, {
+    message: 'Description must be at most 2000 characters',
+  })
   description!: string;
 
   // Search-result title and description; empty uses the product's own.

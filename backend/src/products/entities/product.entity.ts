@@ -30,7 +30,7 @@ export class Product {
   @Column({ nullable: false })
   title!: string;
 
-  @Column({ nullable: false })
+  @Column({ length: 2000 })
   description!: string;
 
   // What a search engine shows for this product. Empty: the title, and

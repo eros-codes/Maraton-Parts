@@ -71,6 +71,7 @@ import { Banners1792000000000 } from './migrations/1792000000000-Banners';
 import { Articles1792100000000 } from './migrations/1792100000000-Articles';
 import { SiteSettings1792200000000 } from './migrations/1792200000000-SiteSettings';
 import { ArticleLinks1792300000000 } from './migrations/1792300000000-ArticleLinks';
+import { LongerDescriptions1792400000000 } from './migrations/1792400000000-LongerDescriptions';
 
 import { httpLogSerializers } from './common/logging/http-log';
 import { mysqlConnectionExtra } from './common/database/mysql-connection';
@@ -174,6 +175,7 @@ const CATALOG_CACHE_ENTRIES = 500;
         Articles1792100000000,
         SiteSettings1792200000000,
         ArticleLinks1792300000000,
+        LongerDescriptions1792400000000,
       ],
       migrationsRun: process.env.NODE_ENV !== 'production',
       extra: {
