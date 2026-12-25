@@ -88,7 +88,7 @@
 
 .search input {
   width: 100%;
-  padding: 11px 44px 11px 16px;
+  padding: 15px 46px 11px 16px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--line-strong);
   background: var(--surface-2);
@@ -110,7 +110,7 @@
 .search button {
   position: absolute;
   inset-inline-start: 6px;
-  top: 50%;
+  top: 57%;
   transform: translateY(-50%);
   width: 34px;
   height: 34px;
@@ -374,9 +374,6 @@
   display: flex;
 }
 
-/* An 8px dot is drawn, but the padding around it is what a thumb hits.
-   The dot itself is the ::before, so its corners are its own and the
-   active one is a true pill. */
 .hero-dot {
   box-sizing: content-box;
   width: 8px;
@@ -430,9 +427,6 @@
   background: #fff;
 }
 
-/* ===========================================================
-   Category tiles & trust row
-   =========================================================== */
 .tiles {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -518,9 +512,6 @@
   color: var(--ink-400);
 }
 
-/* ===========================================================
-   Product card
-   =========================================================== */
 .product-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(215px, 100%), 1fr));
@@ -548,7 +539,7 @@
   border-color: var(--sand-300);
 }
 
-/* ---------- media ---------- */
+
 .product-top {
   position: relative;
 }
@@ -557,16 +548,14 @@
   position: relative;
   display: grid;
   place-items: center;
-  /* Every product photo on the site is square (cards, gallery, thumbnails,
-     cart). A photo of any other shape is zoomed until it fills the square. */
+
   aspect-ratio: 1 / 1;
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   overflow: hidden;
 }
 
-/* No mix-blend-mode here on purpose: it wrecks real product photos that have
-   a transparent or dark background. The tinted panel does the same job. */
+
 .product-media img {
   width: 100%;
   height: 100%;
@@ -702,13 +691,13 @@
   white-space: nowrap;
 }
 
-/* ---------- price (rows 1 and 2) ---------- */
+
 .product-price {
   margin-top: auto;
   padding-top: 6px;
 }
 
-/* Kept even with no discount so every card in a row lines its button up. */
+
 .pp-top {
   display: flex;
   align-items: center;
@@ -716,7 +705,7 @@
   min-height: 20px;
 }
 
-/* Discount pill right beside the struck-through price. */
+
 .pp-off {
 height: 20px;
 padding: 2px 5px;
@@ -773,7 +762,7 @@ line-height: 20px;
   color: var(--ink-400);
 }
 
-/* ---------- cta (row 3) ---------- */
+
 .product-cta {
   margin-top: 9px;
   width: 100%;
@@ -811,9 +800,7 @@ line-height: 20px;
   background: var(--success-600);
 }
 
-/* ===========================================================
-   Listing page
-   =========================================================== */
+
 .listing {
   display: grid;
   grid-template-columns: 268px 1fr;
@@ -821,12 +808,12 @@ line-height: 20px;
   align-items: start;
 }
 
-/* Transparent to the .listing grid so .filters is the grid item itself. */
+
 .filters-desktop {
   display: contents;
 }
 
-/* Shown only once the sidebar collapses; the drawer takes over from there. */
+
 .filters-toggle {
   display: none;
 }
@@ -998,9 +985,7 @@ line-height: 20px;
   cursor: not-allowed;
 }
 
-/* ===========================================================
-   Product detail
-   =========================================================== */
+
 .pdp {
   display: grid;
   grid-template-columns: 1.1fr 1fr;
@@ -1058,7 +1043,7 @@ line-height: 20px;
   object-fit: cover;
 }
 
-/* The video fills the frame edge to edge, on black, like any player. */
+
 .gallery-video {
   position: absolute;
   inset: 0;
@@ -1186,7 +1171,7 @@ line-height: 20px;
   background: var(--surface-2);
 }
 
-/* Product page: description, specs and reviews, one after another. */
+
 .pdp-details {
   display: flex;
   flex-direction: column;
@@ -1237,9 +1222,7 @@ line-height: 20px;
   color: var(--gold-600);
 }
 
-/* ===========================================================
-   Cart & checkout
-   =========================================================== */
+
 .two-col {
   display: grid;
   grid-template-columns: 1fr 350px;
@@ -1346,8 +1329,7 @@ line-height: 20px;
   border-color: var(--brand-500);
 }
 
-/* A choice that is shown but cannot be taken right now - a wallet that
-   does not cover the order, cash on delivery above its ceiling. */
+
 .option-card[data-disabled='true'] {
   opacity: 0.55;
   cursor: not-allowed;
@@ -1414,9 +1396,7 @@ line-height: 20px;
   background: var(--line-strong);
 }
 
-/* ===========================================================
-   Account
-   =========================================================== */
+
 .account {
   display: grid;
   grid-template-columns: 250px 1fr;
@@ -1468,8 +1448,6 @@ line-height: 20px;
   box-shadow: var(--shadow-xs);
 }
 
-/* Support tickets: the customer's own messages sit on the start side,
-   support's answers on the end side, so the conversation reads at a glance. */
 .ticket-thread {
   display: flex;
   flex-direction: column;
@@ -1567,9 +1545,7 @@ line-height: 20px;
   color: #fff;
 }
 
-/* ===========================================================
-   Auth pages
-   =========================================================== */
+
 .auth-wrap {
   min-height: calc(100vh - 220px);
   display: grid;
@@ -1621,9 +1597,7 @@ line-height: 20px;
   box-shadow: 0 0 0 3px var(--sand-100);
 }
 
-/* ===========================================================
-   Footer, toasts, empty states
-   =========================================================== */
+
 .footer {
   margin-top: 56px;
   background: var(--brand-900);
@@ -1753,9 +1727,7 @@ line-height: 20px;
   color: var(--brand-700);
 }
 
-/* ===========================================================
-   Drawer - the phone menu and the listing filters
-   =========================================================== */
+
 .drawer-backdrop {
   position: fixed;
   inset: 0;
@@ -1764,7 +1736,7 @@ line-height: 20px;
   animation: fadeIn 0.2s ease both;
 }
 
-/* Opens from the side the burger sits on. */
+
 .drawer {
   position: fixed;
   top: 0;
@@ -1802,8 +1774,7 @@ line-height: 20px;
   background: var(--surface);
 }
 
-/* Inside the drawer the filter panel is plain content - the drawer is the
-   one thing that scrolls, not a sticky box nested inside it. */
+
 .drawer .filters {
   position: static;
   max-height: none;
@@ -1827,16 +1798,12 @@ line-height: 20px;
   }
 }
 
-/* ===========================================================
-   Phone bottom bar - add to cart, continue, place order
-   =========================================================== */
+
 .mobile-bar {
   display: none;
 }
 
-/* ===========================================================
-   Responsive
-   =========================================================== */
+
 @media (max-width: 1024px) {
   .tiles {
     grid-template-columns: repeat(3, 1fr);
@@ -1851,9 +1818,7 @@ line-height: 20px;
   .two-col,
   .account,
   .pdp {
-    /* minmax(0, ...) rather than a bare 1fr: a plain 1fr track still floors at
-       its content's min-content width, so one unbreakable string inside is
-       enough to widen the whole page. */
+
     grid-template-columns: minmax(0, 1fr);
   }
   .summary,
@@ -1861,26 +1826,21 @@ line-height: 20px;
     position: static;
     max-height: none;
   }
-  /* Below this width the sidebar would stack on top of the grid and push the
-     first product roughly two and a half screens down. The drawer already
-     exists for exactly this, so hand over to it. */
+ 
   .filters-desktop {
     display: none;
   }
   .filters-toggle {
     display: inline-flex;
   }
-  /* Hover menus mean nothing to a finger, so touch-sized screens get the
-     drawer instead of the dropdown bar. */
+ 
   .nav-desktop {
     display: none;
   }
   .burger {
     display: inline-flex;
   }
-  /* The account menu was a 550px column stacked on top of every account
-     page - orders, tickets, the wallet all started below the fold. It is
-     one scrolling row of tabs here instead. */
+
   .account-nav {
     flex-direction: row;
     overflow-x: auto;
@@ -1905,8 +1865,7 @@ line-height: 20px;
     background: var(--brand-700);
     color: #fff;
   }
-  /* Sort options: one swipeable row under the filter button, not two
-     wrapped rows pushing the products down. */
+
   .sort-tabs {
     order: 3;
     flex: 1 0 100%;
@@ -1940,7 +1899,7 @@ line-height: 20px;
     padding: 16px;
   }
 
-  /* ---------- header ---------- */
+
   .header-top {
     gap: 10px;
     padding-block: 10px;
@@ -1961,9 +1920,7 @@ line-height: 20px;
     font-size: 9.5px;
     letter-spacing: 1.2px;
   }
-  /* Three labelled actions need 181px and will not shrink, which pushed the
-     whole page sideways under 360px and wrapped every label onto two lines.
-     Icons carry the meaning fine at this size. */
+ 
   .header-action > span:not(.count) {
     display: none;
   }
@@ -2030,7 +1987,7 @@ line-height: 20px;
     padding: 11px 22px;
     font-size: 14px;
   }
-  /* A swipe moves the slider on a phone; the arrows only covered it. */
+
   .hero-nav {
     display: none;
   }
@@ -2076,8 +2033,7 @@ line-height: 20px;
   .pp-amount {
     font-size: 16px;
   }
-  /* 5 stars + the score is a 96px nowrap strip; below 360px the card is
-     narrower than that, so drop to the score alone. */
+
   .product-rating .stars {
     font-size: 11px;
   }
@@ -2117,8 +2073,7 @@ line-height: 20px;
   .buy-box {
     padding: 16px;
   }
-  /* Quantity and wishlist share the first row; the buy button gets the
-     full width under them instead of wrapping its label onto two lines. */
+
   .buy-actions .buy-cta {
     order: 3;
     flex-basis: 100%;
@@ -2156,14 +2111,13 @@ line-height: 20px;
     width: 72px;
     height: 72px;
   }
-  /* The line total gets a row of its own instead of squeezing under the
-     72px thumbnail. */
+
   .cart-line > :last-child {
     grid-column: 1 / -1;
     justify-self: end;
   }
 
-  /* ---------- account ---------- */
+
   .order-card {
     padding: 14px;
   }
@@ -2173,7 +2127,7 @@ line-height: 20px;
     row-gap: 8px;
   }
 
-  /* ---------- sign in ---------- */
+
   .auth-wrap {
     min-height: 0;
     padding-block: 12px;
@@ -2183,7 +2137,7 @@ line-height: 20px;
     box-shadow: none;
   }
 
-  /* ---------- footer ---------- */
+
   .footer {
     margin-top: 36px;
     padding-block: 32px 20px;
@@ -2201,14 +2155,13 @@ line-height: 20px;
     gap: 6px;
   }
 
-  /* ---------- toasts ---------- */
+
   .toasts {
     inset-inline: 12px;
     bottom: calc(12px + env(safe-area-inset-bottom));
     max-width: none;
   }
 
-  /* ---------- bottom bar ---------- */
   .mobile-bar {
     display: flex;
     align-items: center;
@@ -2247,7 +2200,7 @@ line-height: 20px;
     flex-shrink: 0;
     padding: 12px 18px;
   }
-  /* Room for the bar, so it never sits on the last thing on the page. */
+
   body:has(.mobile-bar) .footer {
     padding-bottom: 96px;
   }
@@ -2256,9 +2209,6 @@ line-height: 20px;
   }
 }
 
-/* ===========================================================
-   Policy pages (terms, privacy, returns, contact)
-   =========================================================== */
 .info-page {
   max-width: 820px;
   margin-inline: auto;
@@ -2295,7 +2245,7 @@ line-height: 20px;
   gap: 4px;
 }
 
-/* ۱. ۲. ۳. rather than 1. 2. 3. in a Persian list. */
+
 .info-page ol {
   list-style-type: persian;
 }
@@ -2309,9 +2259,7 @@ line-height: 20px;
   margin-top: 10px;
 }
 
-/* ---------- articles shelf (home, above the footer) ---------- */
-/* A fieldset, so the browser cuts the frame behind the heading itself and
-   the page's dotted background shows through the gap. */
+
 .articles-shelf {
   position: relative;
   min-width: 0;
@@ -2330,8 +2278,7 @@ line-height: 20px;
 .articles-shelf-legend h2 {
   margin: 0;
   font-size: 20px;
-  /* A fixed height: the frame's top line runs through its middle (18px),
-     and the arrows are placed on that line. */
+
   line-height: 36px;
   font-weight: 800;
   color: var(--brand-900);
@@ -2351,8 +2298,7 @@ line-height: 20px;
 
 .articles-shelf-arrows {
   position: absolute;
-  /* Positioned from below the legend (36px): up to its middle, then up
-     half an arrow (17px), so they sit on the frame's line. */
+
   top: -35px;
   inset-inline-end: 22px;
   display: flex;
@@ -2386,9 +2332,7 @@ line-height: 20px;
   display: flex;
   gap: 14px;
   overflow-x: auto;
-  /* Inside a <fieldset>, Chrome lets a right-to-left scroller's hidden cards
-     widen the page anyway (a phone could be dragged sideways by ~900px).
-     Paint containment keeps them inside the strip. */
+
   contain: paint;
   scroll-snap-type: x mandatory;
   scroll-padding-inline: 2px;
@@ -2489,7 +2433,7 @@ line-height: 20px;
     margin-inline-start: 14px;
   }
 
-  /* Fingers scroll it; the arrows would only crowd the frame. */
+
   .articles-shelf-arrows {
     display: none;
   }
@@ -2509,7 +2453,7 @@ line-height: 20px;
   }
 }
 
-/* Sign-in: password or SMS code, as two equal tabs. */
+
 .auth-tabs {
   margin-bottom: 16px;
 }
@@ -2518,7 +2462,7 @@ line-height: 20px;
   flex: 1 1 0;
 }
 
-/* A button that reads as a link, for small actions inside a sentence. */
+
 .link-button {
   padding: 0;
   border: 0;
@@ -2530,8 +2474,7 @@ line-height: 20px;
   text-underline-offset: 3px;
 }
 
-/* Product page: the partner (wholesale) price, for approved partners. It
-   lights up once the chosen quantity reaches the minimum. */
+
 .wholesale-box {
   display: flex;
   flex-wrap: wrap;
@@ -2557,7 +2500,7 @@ line-height: 20px;
   text-underline-offset: 3px;
 }
 
-/* One-click copy: the tracking code of a shipped order. */
+
 .copy-btn {
   display: inline-flex;
   align-items: center;
@@ -2589,7 +2532,7 @@ line-height: 20px;
   letter-spacing: 0.5px;
 }
 
-/* Product page: articles linked to this product or its categories. */
+
 .related-articles {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));

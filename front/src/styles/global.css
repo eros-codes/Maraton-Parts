@@ -281,7 +281,7 @@ ul {
 }
 
 .btn-primary {
-  --btn-bg: linear-gradient(135deg, var(--brand-700), var(--brand-600));
+  --btn-bg:linear-gradient(135deg, #545454, var(--brand-600));
 }
 
 .btn-accent {
