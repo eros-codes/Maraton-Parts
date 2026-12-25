@@ -1,7 +1,23 @@
-import { Response } from 'express';
+import type { Request, Response } from 'express';
 import { ConfigService } from '@nestjs/config';
 
-export const REFRESH_TOKEN_COOKIE = 'refreshToken';
+const isProduction = () => process.env.NODE_ENV === 'production';
+
+// "__Host-" is a promise the browser keeps: a cookie of that name can only
+// have been set over HTTPS, by this very host, for the whole site. Without
+// it, anything running on a sibling subdomain (blog.<domain>) could write a
+// refreshToken cookie for the parent domain with a longer path, which the
+// browser then sends first - and the customer was silently moved into the
+// session of whoever planted it. Browsers refuse the prefix over plain
+// HTTP, so development keeps the bare name.
+export const refreshTokenCookieName = (): string =>
+  isProduction() ? '__Host-refreshToken' : 'refreshToken';
+
+export function readRefreshTokenCookie(request: Request): string | undefined {
+  return (request.cookies as Record<string, string> | undefined)?.[
+    refreshTokenCookieName()
+  ];
+}
 
 // A cookie is only sent back when its path is a prefix of the request path.
 // Scoping this one to '/auth' looked tidy, but it meant the browser withheld
@@ -20,9 +36,9 @@ export function setRefreshTokenCookie(
 ): void {
   const days = Number(configService.get('REFRESH_TOKEN_EXPIRATION_DAYS') ?? 30);
 
-  response.cookie(REFRESH_TOKEN_COOKIE, token, {
+  response.cookie(refreshTokenCookieName(), token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: isProduction(),
     sameSite: 'lax',
     path: REFRESH_TOKEN_PATH,
     maxAge: days * 24 * 60 * 60 * 1000,
@@ -30,6 +46,12 @@ export function setRefreshTokenCookie(
 }
 
 export function clearRefreshTokenCookie(response: Response): void {
-  // Must match the path the cookie was written with, or the browser keeps it.
-  response.clearCookie(REFRESH_TOKEN_COOKIE, { path: REFRESH_TOKEN_PATH });
+  // Must match how the cookie was written, or the browser keeps it - and a
+  // "__Host-" one cannot even be deleted without "Secure".
+  response.clearCookie(refreshTokenCookieName(), {
+    httpOnly: true,
+    secure: isProduction(),
+    sameSite: 'lax',
+    path: REFRESH_TOKEN_PATH,
+  });
 }

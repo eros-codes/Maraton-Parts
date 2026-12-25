@@ -183,6 +183,21 @@ describe('Security (e2e)', () => {
       expect(real.status).toBe(200);
     });
 
+    it('does not sign anyone in from a form on another website', async () => {
+      const user = await account();
+      for (const type of [
+        'application/x-www-form-urlencoded',
+        'text/plain;charset=UTF-8',
+      ]) {
+        const res = await api()
+          .post('/auth/login')
+          .set('Content-Type', type)
+          .send(`mobile=${user.mobile}&password=${PASSWORD}`);
+        expect(res.status).toBe(415);
+        expect(res.headers['set-cookie']).toBeUndefined();
+      }
+    });
+
     it('writes the refresh cookie httpOnly and SameSite', async () => {
       const mobile = (await account('user', { withCookie: true })).mobile;
       const login = await api()

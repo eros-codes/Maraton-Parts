@@ -27,6 +27,11 @@ test('after signing in a crafted ?next= stays on this site, and signing out reac
   await expect(page.locator('a.header-action[href="/account"]')).toBeVisible();
   expect(new URL(page.url()).origin).toBe(STORE_URL);
 
+  // Already signed in, the page forwards at once. Browsers drop the tab and
+  // read "//evil.com"; this one used to leave a blank page.
+  await page.goto('/login?next=/%09/evil.com');
+  await expect(page).toHaveURL(`${STORE_URL}/account`);
+
   const second = await context.newPage();
   await second.goto('/account');
   await second.locator('.account-logout').click();

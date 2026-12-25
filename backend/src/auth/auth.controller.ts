@@ -34,7 +34,7 @@ import {
   ResetPasswordDto,
 } from './dto/password.dto';
 import {
-  REFRESH_TOKEN_COOKIE,
+  readRefreshTokenCookie,
   setRefreshTokenCookie,
   clearRefreshTokenCookie,
 } from './utils/refresh-token-cookie';
@@ -303,9 +303,7 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const refreshToken = (
-      request.cookies as Record<string, string> | undefined
-    )?.[REFRESH_TOKEN_COOKIE];
+    const refreshToken = readRefreshTokenCookie(request);
     if (!refreshToken) {
       throw new UnauthorizedException('No refresh token cookie found');
     }
@@ -368,9 +366,7 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const refreshToken = (
-      request.cookies as Record<string, string> | undefined
-    )?.[REFRESH_TOKEN_COOKIE];
+    const refreshToken = readRefreshTokenCookie(request);
     if (refreshToken) {
       await this.authService.logout(refreshToken);
     }

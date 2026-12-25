@@ -7,16 +7,7 @@ import { Button, Field } from '../components/ui/Primitives';
 import { usePageTitle } from '../lib/usePageTitle';
 import { RESEND_SECONDS, cooldownFrom, useCountdown } from '../lib/useCountdown';
 import { digitsOnly } from '../lib/format';
-
-// Where to go after signing in, from ?next=. Only a path on this site:
-// "//evil.com" and "/\evil.com" both start with a slash, and browsers
-// read either as another host - a sign-in link that lands the customer on
-// a look-alike shop.
-function safeNext(value) {
-  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') && !value.includes('\\')
-    ? value
-    : '/account';
-}
+import { safeNext } from '../lib/safeNext';
 
 export default function Login() {
   const { login, requestLoginCode, loginWithCode, ready, isAuthenticated } = useAuth();

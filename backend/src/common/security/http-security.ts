@@ -52,6 +52,26 @@ export function httpsOnly(
   };
 }
 
+// The only bodies this API reads are JSON and, for uploads, multipart. The
+// other two kinds are what a plain HTML form on any website can send without
+// asking the browser's permission: such a form could post its own number and
+// password to /auth/login and leave the visitor signed in to the attacker's
+// account, where the next address or phone number they typed was his to
+// read. JSON from another site needs a CORS preflight, which is refused.
+const FORM_BODIES = /^\s*(application\/x-www-form-urlencoded|text\/plain)/i;
+
+export function noPlainForms() {
+  return (request: Request, response: Response, next: NextFunction) => {
+    if (!FORM_BODIES.test(request.headers['content-type'] ?? '')) return next();
+    response.status(415).json({
+      statusCode: 415,
+      code: 'UNSUPPORTED_MEDIA_TYPE',
+      data: null,
+      message: 'Send the request body as JSON',
+    });
+  };
+}
+
 // Headers helmet does not set, on every API response.
 export function extraSecurityHeaders() {
   return (request: Request, response: Response, next: NextFunction) => {

@@ -7,6 +7,7 @@ import { resolveUploadRoot } from './common/storage/local-file-storage';
 import {
   extraSecurityHeaders,
   httpsOnly,
+  noPlainForms,
 } from './common/security/http-security';
 import { CONFIRMATION_HEADER } from './common/security/admin-confirmation';
 import { CSRF_HEADER } from './common/security/csrf.guard';
@@ -59,6 +60,7 @@ export function configureApp(app: NestExpressApplication): void {
     }),
   );
   app.use(extraSecurityHeaders());
+  app.use(noPlainForms());
   app.use(cookieParser());
 
   app.useStaticAssets(resolveUploadRoot(process.env.UPLOAD_DIR), {

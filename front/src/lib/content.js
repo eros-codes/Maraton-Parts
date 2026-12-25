@@ -55,7 +55,7 @@ export const useArticles = () => useContent('/articles');
 
 // A link set in the panel: a store path goes through the router, anything
 // else opens in a new tab.
-export const isInternalLink = (href) => typeof href === 'string' && /^\/(?!\/)/.test(href);
+export const isInternalLink = (href) => typeof href === 'string' && /^\/(?![/\\])/.test(href);
 
 // The hero's background behind a banner, by the name the panel picks.
 export const BANNER_TINTS = {
