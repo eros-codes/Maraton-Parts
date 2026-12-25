@@ -1,3 +1,4 @@
+import { maskMobile } from '../common/logging/http-log';
 import {
   HttpStatus,
   Injectable,
@@ -417,7 +418,7 @@ export class AuthService {
       : this.smsService.sendAccountExists(mobile);
     void send.catch(async (error: unknown) => {
       this.logger.error(
-        `Could not send the ${purpose} SMS to ${mobile}: ${String(error)}`,
+        `Could not send the ${purpose} SMS to ${maskMobile(mobile)}: ${String(error)}`,
       );
       try {
         await this.otpRepository.update(
@@ -430,7 +431,7 @@ export class AuthService {
         );
       } catch (updateError) {
         this.logger.error(
-          `Could not lift the resend cooldown for ${mobile}: ${String(updateError)}`,
+          `Could not lift the resend cooldown for ${maskMobile(mobile)}: ${String(updateError)}`,
         );
       }
     });

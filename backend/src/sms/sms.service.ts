@@ -106,7 +106,7 @@ export class SmsService {
     if (!this.apiKey || !templateId) {
       if (this.printsWhenUnsent) {
         console.log(
-          `[SMS skipped] ${mobile} already has an account - no SMSIR_ACCOUNT_EXISTS_TEMPLATE_ID set`,
+          `[SMS skipped] ${maskMobile(mobile)} already has an account - no SMSIR_ACCOUNT_EXISTS_TEMPLATE_ID set`,
         );
       }
       return;

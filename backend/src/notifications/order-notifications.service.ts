@@ -1,3 +1,4 @@
+import { maskMobile } from '../common/logging/http-log';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -89,7 +90,7 @@ export class OrderNotificationsService {
       // Printed in development and on the demo, where SMS is not set up.
       if (this.configService.get('NODE_ENV') !== 'production' || isDemoMode()) {
         this.logger.log(
-          `[SMS skipped] ${record.event} for order ${order.id} -> ${record.mobile} ${JSON.stringify(record.parameters)}`,
+          `[SMS skipped] ${record.event} for order ${order.id} -> ${maskMobile(record.mobile)} ${JSON.stringify(record.parameters)}`,
         );
       }
       return;
