@@ -7,6 +7,20 @@ Type=oneshot
 # Through bash, so the script runs whether or not git kept its +x bit
 # (it does not, committed from Windows).
 ExecStart=/bin/bash /srv/maraton-parts/deploy/scripts/backup.sh
+# It has to be root (to read the database without a password); this is what
+# it does not need on top.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=full
+# rclone writes renewed tokens to its rclone.conf.
+ReadWritePaths=-/etc/maraton-parts
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
 # In the background: the shop keeps the disk and CPU it needs.
 Nice=10
 IOSchedulingClass=idle

@@ -107,6 +107,8 @@ release_db_lock
 
 if [[ -n ${BACKUP_RCLONE_REMOTE:-} ]]; then
   echo "==> Copying off the server to $BACKUP_RCLONE_REMOTE"
+  remote_is_encrypted "$BACKUP_RCLONE_REMOTE" ||
+    echo "!! That remote is not of type crypt: customers' names, numbers and addresses are stored there readable. See DEPLOY.md." >&2
   for file in "${files[@]}"; do
     rclone_cmd copy "$file" "$BACKUP_RCLONE_REMOTE/"
   done

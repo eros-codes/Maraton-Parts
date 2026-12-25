@@ -100,6 +100,10 @@ rclone_cmd() {
   rclone --config "${BACKUP_RCLONE_CONFIG:-/etc/maraton-parts/rclone.conf}" "$@"
 }
 
+remote_is_encrypted() { # remote:folder
+  rclone_cmd config show "${1%%:*}" 2>/dev/null | grep -qE '^type *= *crypt'
+}
+
 # Keeps the newest $2 files starting with $1 (names carry a sortable
 # timestamp) and deletes the rest.
 prune() {

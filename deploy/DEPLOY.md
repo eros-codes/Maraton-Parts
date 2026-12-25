@@ -15,6 +15,7 @@
 | داده‌ی دمو را پاک کنی و کالاها بمانند | `sudo maraton clean-demo` |
 | فروشگاه را واقعاً باز کنی | `sudo maraton go-live` |
 | دامنه را عوض کنی | `sudo maraton domain example.ir` |
+| ببینی خود سرور چقدر امن است (SSH، فایروال، سایت‌های دیگر) | `sudo maraton report` |
 
 ---
 
@@ -28,7 +29,7 @@ sudo -u maratonparts git pull --ff-only
 sudo bash deploy/maraton update
 ```
 
-از آن به بعد فقط `sudo maraton update`. تنظیمات، دیتابیس، عکس‌ها و گواهی HTTPS همان قبلی‌ها می‌مانند.
+از آن به بعد فقط `sudo maraton update`. همین بار اول، کد از کاربر API گرفته می‌شود و مال root می‌شود؛ اگر گیت‌هاب با کلید یا توکن آن کاربر باز می‌شد، اسکریپت می‌گوید که دسترسی را به root بدهی. تنظیمات، دیتابیس، عکس‌ها و گواهی HTTPS همان قبلی‌ها می‌مانند.
 
 `update` به ترتیب این کارها را می‌کند:
 
@@ -51,7 +52,7 @@ sudo git clone <آدرس مخزن> /srv/maraton-parts
 sudo bash /srv/maraton-parts/deploy/maraton install --domain example.ir --email you@example.ir
 ```
 
-بسته‌ها، دیتابیس، رمزها، فایروال، گواهی HTTPS، سرویس‌ها، پشتیبان شبانه، کالاهای اولیه و حساب مدیر را خودش می‌سازد. با `--empty` بدون کالا شروع می‌کند.
+بسته‌ها، دیتابیس، رمزها، فایروال، fail2ban، به‌روزرسانی امنیتی خودکار، گواهی HTTPS، سرویس‌ها، پشتیبان شبانه، کالاهای اولیه و حساب مدیر را خودش می‌سازد. با `--empty` بدون کالا شروع می‌کند.
 
 فروشگاه در **حالت آزمایشی** بالا می‌آید: درگاه تست زرین‌پال، و کد پیامکی در لاگ (`sudo maraton otp`). برای فروش واقعی `go-live` را بزن.
 
@@ -172,6 +173,43 @@ sudo maraton restore <daily-db-...> --images
 | `/var/lib/maraton-parts/uploads` | عکس‌ها و فایل‌ها |
 | `/var/backups/maraton-parts` | پشتیبان‌ها |
 
-## ۷. دموی عمومی
+## ۷. امنیت سرور
+
+آنچه خود اسکریپت انجام می‌دهد:
+
+- کد و اسکریپت‌ها فقط با root عوض می‌شوند. API فقط می‌تواند در پوشه‌ی آپلودها بنویسد و بقیه‌ی سرور، از جمله پروژه‌های دیگرِ داخل `/srv`، را نمی‌بیند.
+- build با کاربر جدای `maratonbuild` انجام می‌شود که به رمزها دسترسی ندارد.
+- nginx تعداد درخواست هر IP را محدود می‌کند، فقط TLS 1.2 و 1.3 را می‌پذیرد و متن جستجوها را در لاگ نمی‌نویسد.
+- `sudo maraton check` همه‌ی این‌ها را بررسی می‌کند.
+
+> اگر روزی CDN (مثل ابر آروان) جلوی سایت گذاشتی، اول تنظیم IP واقعی را در nginx اضافه کن؛ وگرنه همه‌ی مشتری‌ها یک IP دیده می‌شوند و با هم محدود می‌شوند.
+
+### ورود SSH فقط با کلید
+
+این یکی را خودت انجام بده، چون اشتباه در آن تو را پشت در می‌گذارد. **پنجره‌ی SSH فعلی را تا آخر کار نبند.**
+
+۱. روی کامپیوتر خودت (PowerShell). اگر کلید نداری اول آن را بساز:
+
+```powershell
+ssh-keygen -t ed25519
+type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh <کاربر>@<سرور> "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+```
+
+۲. یک پنجره‌ی **جدید** باز کن و مطمئن شو که بدون پرسیدن رمزِ سرور وارد می‌شوی:
+
+```powershell
+ssh -o PasswordAuthentication=no <کاربر>@<سرور>
+```
+
+۳. فقط اگر مرحله‌ی ۲ کار کرد، روی سرور:
+
+```bash
+printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n' | sudo tee /etc/ssh/sshd_config.d/00-keys-only.conf
+sudo sshd -t && sudo systemctl reload ssh
+```
+
+۴. دوباره از یک پنجره‌ی جدید وارد شو. اگر نشد، در پنجره‌ی باز قبلی: `sudo rm /etc/ssh/sshd_config.d/00-keys-only.conf && sudo systemctl reload ssh`
+
+## ۸. دموی عمومی
 
 اگر روزی این پروژه فقط به‌عنوان دمو بالا باشد (حساب‌های `09120000001` تا `09120000004` با رمز `Passw0rd1`)، `reset-demo.sh` همه‌چیز را پاک می‌کند و داده‌ی ساختگی می‌ریزد. فقط با `DEMO_MODE=true` و بدون فایل `/etc/maraton-parts/keep-data` اجرا می‌شود. **هیچ‌وقت آن را روی سروری که کارفرما با آن کار می‌کند فعال نکن.**

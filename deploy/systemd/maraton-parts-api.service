@@ -11,16 +11,51 @@ Group=maratonparts
 WorkingDirectory=/srv/maraton-parts/current/backend
 EnvironmentFile=/etc/maraton-parts/backend.env
 ExecStart=/usr/bin/node dist/main
-Restart=on-failure
+Restart=always
 RestartSec=3
 # Logs go to the journal: journalctl -u maraton-parts-api -f
 
-# Hardening. The process only ever needs to write uploaded images.
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=full
-ProtectHome=true
+# What is left to someone who breaks into the API: the uploads folder, the
+# database and the network. The rest of the disk is read-only to it - its own
+# code included - and it can neither gain rights nor see other processes.
+# Score: systemd-analyze security maraton-parts-api
+ProtectSystem=strict
 ReadWritePaths=/var/lib/maraton-parts
+InaccessiblePaths=-/etc/maraton-parts -/var/backups/maraton-parts -/var/www
+# Of /srv it sees this shop alone, whatever else the server hosts there.
+TemporaryFileSystem=/srv:ro
+BindReadOnlyPaths=/srv/maraton-parts
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateUsers=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectProc=invisible
+ProtectClock=true
+ProtectHostname=true
+ProtectControlGroups=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RemoveIPC=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+UMask=0027
+# (MemoryDenyWriteExecute cannot be used: Node compiles as it runs.)
+
+# A leak or a flood takes the API down for a few seconds, not the server
+# with the database and the other site on it.
+MemoryMax=1200M
+TasksMax=256
 
 [Install]
 WantedBy=multi-user.target

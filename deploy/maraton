@@ -21,6 +21,7 @@
 # never put on a command line, where `ps` would show them.
 # ============================================================================
 set -Eeuo pipefail
+umask 022
 
 REPO=/srv/maraton-parts
 RELEASES=$REPO/releases
@@ -35,6 +36,9 @@ DATA=/var/lib/maraton-parts
 UNITS=/etc/systemd/system
 API=maraton-parts-api
 APP_USER=maratonparts
+# Runs npm while a version is built, and nothing else: it can read no
+# settings, and what it leaves behind becomes root's before anything uses it.
+BUILD_USER=maratonbuild
 KEEP_RELEASES=3
 
 # ---------------------------------------------------------------- output
@@ -88,6 +92,7 @@ run_as() { # user, folder, command...
   (cd "$dir" && runuser -u "$user" -- env -u NODE_ENV DOTENV_CONFIG_QUIET=true HOME="$(home_of "$user")" "$@" 9>&-)
 }
 as_app() { run_as "$APP_USER" "$@"; }
+as_builder() { run_as "$BUILD_USER" "$@"; }
 # The same with the API's settings loaded, for migrations and the like.
 with_env() { # folder, command...
   local dir=$1
@@ -131,30 +136,76 @@ install_wrapper() {
   mv -f /usr/local/bin/maraton.new /usr/local/bin/maraton
 }
 
+# ---------------------------------------------------------------- who owns what
+# Root runs the scripts in this folder - the backup every night, by itself -
+# so nobody else may be able to change them. The clone used to belong to the
+# API's own user: whoever broke into the API could rewrite backup.sh and be
+# root by the next morning. Everything here is root's now; the API writes to
+# its uploads folder and nowhere else.
+own_code() {
+  id "$BUILD_USER" >/dev/null 2>&1 || useradd --system --create-home --shell /usr/sbin/nologin "$BUILD_USER"
+  install -d -o root -g root "$DATA" "$RELEASES"
+  [[ -n $(find "$REPO" -xdev ! -user root -print -quit) ]] || return 0
+  step "the code becomes root's"
+  if [[ $(stat -c %U "$REPO/.git") != root ]] &&
+    ! (cd "$REPO" && GIT_TERMINAL_PROMPT=0 git -c safe.directory="$REPO" ls-remote -q origin HEAD >/dev/null 2>&1); then
+    die "root cannot read the git repository yet (its key or token belongs to $(stat -c %U "$REPO/.git")). Give root access, try it with: sudo git -c safe.directory=$REPO -C $REPO ls-remote origin - and run this again"
+  fi
+  chown -Rh root:root "$REPO"
+  chmod -R go-w "$REPO"
+  ok "$REPO"
+}
+
+# An older install let the API's database user make triggers and timed
+# events: things that stay behind and go on running after a break-in is
+# cleaned up. Neither the API nor its migrations use them.
+grant_rights() { # database, user
+  mysql <<SQL
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, DROP, REFERENCES ON \`$1\`.* TO '$2'@'localhost';
+SQL
+}
+trim_rights() {
+  local db user
+  db=$(db_name)
+  user=$(setting DB_USERNAME)
+  [[ $db =~ ^[a-z0-9_]+$ && $user =~ ^[a-z0-9_]+$ ]] || return 0
+  mysql -N -B -e "SHOW GRANTS FOR '$user'@'localhost'" 2>/dev/null | grep -F "\`$db\`.*" | grep -qE 'EVENT|TRIGGER|ALL PRIVILEGES' || return 0
+  step "database rights"
+  # Added before the rest is taken away, so the running API never lacks any.
+  grant_rights "$db" "$user"
+  mysql -e "REVOKE CREATE TEMPORARY TABLES, LOCK TABLES, TRIGGER, SHOW VIEW, EVENT, CREATE VIEW, CREATE ROUTINE, ALTER ROUTINE, EXECUTE ON \`$db\`.* FROM '$user'@'localhost'"
+  ok "$user: only what the API and its migrations need"
+}
+
 # ---------------------------------------------------------------- releases
 new_release() { # git ref -> sets REL to a built folder; touches nothing that runs
-  local commit free
+  local commit free log
   commit=$(git_repo rev-parse --verify "$1^{commit}")
   free=$(df -Pm "$REPO" | awk 'NR == 2 { print $4 }')
   ((free > 1500)) || die "only ${free} MB free on the disk; a build needs about 1.5 GB"
   REL=$RELEASES/$(date +%Y%m%d-%H%M%S)
   step "building ${commit:0:7} in $REL"
-  install -d -o "$APP_USER" -g "$APP_USER" "$RELEASES" "$REL"
+  install -d "$REL"
   git_repo archive --format=tar "$commit" | tar -x -C "$REL" --no-same-owner
   echo "$commit" >"$REL/REVISION"
-  chown -R "$APP_USER:$APP_USER" "$REL"
+  chown -Rh "$BUILD_USER:$BUILD_USER" "$REL"
+  log=$(mktemp)
   local part
   for part in backend front admin; do
     echo "    $part"
-    if ! { as_app "$REL/$part" npm ci --no-audit --no-fund --prefer-offline --loglevel=error &&
-      as_app "$REL/$part" npm run --silent build; } >"$REL/build.log" 2>&1; then
-      tail -n 40 "$REL/build.log" >&2
-      rm -rf "$REL"
+    if ! { as_builder "$REL/$part" npm ci --no-audit --no-fund --prefer-offline --loglevel=error &&
+      as_builder "$REL/$part" npm run --silent build; } >"$log" 2>&1; then
+      tail -n 40 "$log" >&2
+      rm -rf "$REL" "$log"
       die "$part did not build; the running site was not touched"
     fi
   done
+  # Nothing a package's install script started may go on writing in here.
+  pkill -KILL -u "$BUILD_USER" 2>/dev/null || true
+  chown -Rh root:root "$REL"
+  chmod -R a+rX,go-w,ug-s "$REL"
   # Only needed for building, and most of the size.
-  rm -rf "$REL/front/node_modules" "$REL/admin/node_modules" "$REL/build.log"
+  rm -rf "$REL/front/node_modules" "$REL/admin/node_modules" "$log"
   # Somebody with the shop open still asks for the old version's files.
   local app
   for app in front admin; do
@@ -238,6 +289,7 @@ cmd_update() {
     cp -a "$UNITS/$API.service" "$saved"
   fi
 
+  own_code
   new_release "${ref:-HEAD}"
   if ! check_settings "$REL"; then
     rm -rf "$REL"
@@ -270,6 +322,7 @@ cmd_update() {
   fi
   rm -f "$saved"
   ok "the API answers"
+  trim_rights
   if [[ -e /etc/nginx/sites-available/maraton-parts.conf ]]; then
     step "nginx"
     bash "$SCRIPTS/update-nginx.sh" || warn "nginx still has its old configuration, so visitors may see the old pages. When fixed: sudo maraton nginx"
@@ -693,7 +746,7 @@ cmd_install() {
     step "packages"
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
-    apt-get install -y -qq nginx mysql-server git curl certbot python3-certbot-nginx openssl ufw >/dev/null
+    apt-get install -y -qq nginx mysql-server git curl certbot python3-certbot-nginx openssl ufw fail2ban unattended-upgrades >/dev/null
     local major
     major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
     if ((major < 22)); then
@@ -705,9 +758,9 @@ cmd_install() {
 
   step "user and folders"
   id "$APP_USER" >/dev/null 2>&1 || useradd --system --create-home --shell /usr/sbin/nologin "$APP_USER"
-  install -d -o "$APP_USER" -g "$APP_USER" "$DATA" "$DATA/uploads" "$RELEASES"
+  own_code
+  install -d -o "$APP_USER" -g "$APP_USER" -m 750 "$DATA/uploads"
   install -d "$ETC"
-  chown "$APP_USER:$APP_USER" "$REPO"
 
   step "database and settings"
   if [[ ! -f $ENV_FILE ]]; then
@@ -728,9 +781,8 @@ cmd_install() {
 CREATE DATABASE IF NOT EXISTS \`$db\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER IF NOT EXISTS '$user'@'localhost' IDENTIFIED BY '$(setting DB_PASSWORD)';
 ALTER USER '$user'@'localhost' IDENTIFIED BY '$(setting DB_PASSWORD)';
-GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, DROP, REFERENCES,
-  CREATE TEMPORARY TABLES, LOCK TABLES, TRIGGER, SHOW VIEW, EVENT ON \`$db\`.* TO '$user'@'localhost';
 SQL
+  grant_rights "$db" "$user"
   ok "$ENV_FILE, with new secrets"
 
   if $firewall; then
@@ -790,6 +842,7 @@ ${B}maraton${N}: the shop on this server (all with sudo)
     otp [mobile] | otp -f         sign-in codes (demo mode only) | wait for new ones
     logs api | errors [-1d] | nginx | backup
     restart
+    report                        how the server itself is set up (SSH, firewall, other sites); changes nothing
 
   ${B}data${N}
     backup | backups              make one now | list them
@@ -831,6 +884,7 @@ main() {
   keep-data) need_root keep-data && need_install && stop_demo_reset && ok "the nightly demo reset is off for good" ;;
   clean-demo) cmd_clean_demo "$@" ;;
   go-live) cmd_go_live "$@" ;;
+  report) need_root report && bash "$SCRIPTS/server-report.sh" ;;
   check) need_root check && { bash "$SCRIPTS/launch-check.sh" || exit 1; } ;;
   env) cmd_env "$@" ;;
   domain) cmd_domain "$@" ;;

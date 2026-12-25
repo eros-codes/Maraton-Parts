@@ -1,5 +1,6 @@
 import { DataSource } from 'typeorm';
 import * as dotenv from 'dotenv';
+import { mysqlConnectionExtra } from './common/database/mysql-connection';
 
 dotenv.config();
 
@@ -13,4 +14,5 @@ export default new DataSource({
   entities: ['src/**/*.entity.ts'],
   migrations: ['src/migrations/*.ts'],
   synchronize: false,
+  extra: mysqlConnectionExtra(),
 });

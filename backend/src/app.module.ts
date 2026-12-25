@@ -73,6 +73,7 @@ import { SiteSettings1792200000000 } from './migrations/1792200000000-SiteSettin
 import { ArticleLinks1792300000000 } from './migrations/1792300000000-ArticleLinks';
 
 import { httpLogSerializers } from './common/logging/http-log';
+import { mysqlConnectionExtra } from './common/database/mysql-connection';
 import { BoundedMap } from './common/cache/bounded-map';
 import { AdminConfirmationModule } from './common/security/admin-confirmation';
 
@@ -176,6 +177,7 @@ const CATALOG_CACHE_ENTRIES = 500;
       ],
       migrationsRun: process.env.NODE_ENV !== 'production',
       extra: {
+        ...mysqlConnectionExtra(),
         connectionLimit: Number(process.env.DB_POOL_SIZE) || 10,
       },
       retryAttempts: 3,

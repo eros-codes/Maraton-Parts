@@ -62,7 +62,24 @@ else
   h2_listen=' http2'
 fi
 tls="ssl_certificate $cert;\n\1ssl_certificate_key $key;"
-[[ -f /etc/letsencrypt/options-ssl-nginx.conf ]] && tls+='\n\1include /etc/letsencrypt/options-ssl-nginx.conf;'
+if [[ -f /etc/letsencrypt/options-ssl-nginx.conf ]]; then
+  tls+='\n\1include /etc/letsencrypt/options-ssl-nginx.conf;'
+else
+  # Ubuntu's own nginx.conf still allows TLS 1.0 and 1.1.
+  tls+='\n\1ssl_protocols TLSv1.2 TLSv1.3;\n\1ssl_session_cache shared:maraton_parts_tls:5m;\n\1ssl_session_tickets off;'
+fi
+
+# Certbot renews the certificate on disk by itself, but nginx goes on
+# showing the one it read when it started - until that one expires, months
+# after everything looked fine.
+if [[ -d /etc/letsencrypt ]]; then
+  hook=/etc/letsencrypt/renewal-hooks/deploy/maraton-parts-nginx.sh
+  if [[ ! -f $hook ]]; then
+    install -d "$(dirname "$hook")"
+    printf '#!/bin/sh\n# A renewed certificate is only used after a reload. (deploy/scripts/update-nginx.sh)\nnginx -t -q && systemctl reload nginx\n' >"$hook"
+    chmod 755 "$hook"
+  fi
+fi
 www=''
 covers "$cert" "www.$shop" && www="www.$shop"
 
@@ -74,10 +91,10 @@ trap 'rm -rf "$work"' EXIT
     -e "s#admin\.shop\.aboutarvin\.ir#@PANEL@#g; s#shop\.aboutarvin\.ir#$shop#g; s#@PANEL@#$panel#g" \
     -e "s#^(\s*)listen 80;#\1listen 443 ssl$h2_listen;$h2_line\n\1$tls#" \
     "$SRC/maraton-parts.conf"
-  printf '\n# Everything arriving over HTTP goes to HTTPS.\nserver {\n    listen 80;\n    server_name %s %s%s;\n    return 301 https://$host$request_uri;\n}\n' \
+  printf '\n# Everything arriving over HTTP goes to HTTPS.\nserver {\n    listen 80;\n    server_name %s %s%s;\n    server_tokens off;\n    access_log /var/log/nginx/maraton-parts.access.log maraton_parts;\n    return 301 https://$host$request_uri;\n}\n' \
     "$shop" "$panel" "${www:+ $www}"
   if [[ -n $www ]]; then
-    printf '\n# One address for the shop.\nserver {\n    listen 443 ssl%s;\n    ssl_certificate %s;\n    ssl_certificate_key %s;\n    server_name %s;\n    return 301 https://%s$request_uri;\n}\n' \
+    printf '\n# One address for the shop.\nserver {\n    listen 443 ssl%s;\n    ssl_certificate %s;\n    ssl_certificate_key %s;\n    server_name %s;\n    server_tokens off;\n    access_log /var/log/nginx/maraton-parts.access.log maraton_parts;\n    return 301 https://%s$request_uri;\n}\n' \
       "$h2_listen" "$cert" "$key" "$www" "$shop"
   fi
 } >"$work/maraton-parts.conf"

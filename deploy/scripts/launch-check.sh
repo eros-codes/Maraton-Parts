@@ -104,6 +104,10 @@ else
 fi
 is_set BACKUP_RCLONE_REMOTE && ok "off-site copy goes to $BACKUP_RCLONE_REMOTE" ||
   fail "BACKUP_RCLONE_REMOTE empty - the only backups are on the shop's own disk"
+if is_set BACKUP_RCLONE_REMOTE; then
+  remote_is_encrypted "$BACKUP_RCLONE_REMOTE" && ok "it is encrypted before it leaves" ||
+    fail "$BACKUP_RCLONE_REMOTE is not a crypt remote - customers' data leaves the server readable (DEPLOY.md, section 5)"
+fi
 is_set BACKUP_HEALTHCHECK_URL && ok "backup failures are reported" ||
   warn "BACKUP_HEALTHCHECK_URL empty - a failing backup tells nobody"
 
@@ -158,6 +162,40 @@ if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: 
   ok "the firewall (ufw) is on"
 else
   warn "ufw is not active - sudo ufw allow OpenSSH && sudo ufw allow 'Nginx Full' && sudo ufw enable"
+fi
+
+echo
+echo "The server"
+root_only=$(find /srv/maraton-parts -xdev ! -user root -print -quit 2>/dev/null)
+[[ -z $root_only ]] && ok "only root can change the code and its scripts" ||
+  fail "$root_only does not belong to root, and root runs scripts from there - sudo maraton update"
+mode=$(stat -c '%U %a' "$ENV_FILE")
+[[ $mode == "root 640" || $mode == "root 600" ]] && ok "the settings file is closed to others" ||
+  fail "$ENV_FILE is '$mode' - sudo chown root:maratonparts $ENV_FILE && sudo chmod 640 $ENV_FILE"
+[[ $(systemctl show -p ProtectSystem --value maraton-parts-api 2>/dev/null) == strict ]] && ok "the API is locked into its own folder" ||
+  fail "the API runs with the old service file - sudo maraton update"
+ssh_settings=$(sshd -T 2>/dev/null)
+if [[ -z $ssh_settings ]]; then
+  warn "could not read SSH's settings - look yourself: sudo sshd -T | grep passwordauthentication"
+elif grep -qxE '(password|kbdinteractive)authentication yes' <<<"$ssh_settings"; then
+  warn "SSH accepts passwords - with a key in place, turn them off (DEPLOY.md, section 7)"
+else
+  ok "SSH takes keys only"
+fi
+[[ $(systemctl is-active fail2ban 2>/dev/null) == active ]] && ok "fail2ban blocks password guessing" ||
+  warn "fail2ban is not running - sudo apt install -y fail2ban"
+[[ $(apt-config dump APT::Periodic::Unattended-Upgrade 2>/dev/null) == *'"1"'* ]] && ok "security updates install themselves" ||
+  warn "no automatic security updates - sudo apt install -y unattended-upgrades && sudo dpkg-reconfigure -plow unattended-upgrades"
+[[ ! -e /var/run/reboot-required ]] && ok "no update is waiting for a restart" ||
+  warn "an update waits for a restart of the server - sudo reboot, at a quiet hour"
+cert=$(sed -nE 's/^\s*ssl_certificate\s+([^;]+);.*/\1/p' /etc/nginx/sites-available/maraton-parts.conf 2>/dev/null | head -n 1)
+if [[ -f $cert ]]; then
+  openssl x509 -in "$cert" -noout -checkend $((20 * 86400)) >/dev/null && ok "the certificate is good for more than 20 days" ||
+    fail "the certificate runs out within 20 days - sudo certbot renew"
+  if [[ $cert == /etc/letsencrypt/* ]]; then
+    [[ $(systemctl is-active certbot.timer 2>/dev/null) == active ]] && ok "it renews itself" ||
+      fail "certbot.timer is not running, so the certificate will run out - sudo systemctl enable --now certbot.timer"
+  fi
 fi
 
 echo

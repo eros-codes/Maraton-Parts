@@ -37,6 +37,10 @@ const connection = {
   user: setting('DB_USERNAME', 'root'),
   password: setting('DB_PASSWORD', ''),
 };
+// The same rule as the API's (backend/src/common/database/mysql-connection.ts).
+if (/^(localhost|127(\.\d+){3}|::1)$/i.test(connection.host)) {
+  connection.allowPublicKeyRetrieval = true;
+}
 
 console.log(`[e2e] recreating ${database} on ${connection.host}:${connection.port}`);
 const server = await mysql.createConnection(connection);
