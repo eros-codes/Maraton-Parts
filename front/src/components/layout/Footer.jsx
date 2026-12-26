@@ -133,9 +133,22 @@ export default function Footer() {
           <span>
             © {persianYear()} {business.legalName ?? 'ماراتون پارتز'} — تمامی حقوق محفوظ است.
           </span>
-          {/* It said prices included VAT. They do not: the tax is added at
-              checkout, shown before payment. */}
-          <span>قیمت‌ها به تومان است؛ مالیات بر ارزش افزوده هنگام تکمیل خرید محاسبه می‌شود.</span>
+          {/* Who built the site. */}
+          <span className="footer-credit" dir="ltr">
+            <span>made with</span>
+            <span className="footer-credit-heart" aria-hidden="true">
+              ♥
+            </span>
+            <span>by</span>
+            <img
+              className="footer-credit-logo"
+              src="/studio-edex.png"
+              alt="Studio Edex"
+              width="87"
+              height="48"
+            />
+          </span>
+
         </div>
       </div>
     </footer>
