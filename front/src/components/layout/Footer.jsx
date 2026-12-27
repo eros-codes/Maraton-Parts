@@ -128,6 +128,26 @@ export default function Footer() {
             ) : null}
           </div>
         </div>
+        
+        {/* enamad */}
+        <div className="footer-badges">
+          <a
+            referrerPolicy="origin"
+            target="_blank"
+            rel="noreferrer"
+            href="https://trustseal.enamad.ir/?id=9495025&Code=eALXeq4ar2QY7PJWOoSlg4n2YsCEhyO5"
+          >
+            <img
+              referrerPolicy="origin"
+              src="https://trustseal.enamad.ir/logo.aspx?id=9495025&Code=eALXeq4ar2QY7PJWOoSlg4n2YsCEhyO5"
+              alt="نماد اعتماد الکترونیکی"
+              loading="lazy"
+              decoding="async"
+              style={{ cursor: "pointer" }}
+              code="eALXeq4ar2QY7PJWOoSlg4n2YsCEhyO5"
+            />
+          </a>
+        </div>
 
         <div className="footer-bottom">
           <span>

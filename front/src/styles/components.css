@@ -2572,3 +2572,15 @@ line-height: 20px;
 .related-articles .article-card {
   flex: none;
 }
+
+.footer-badges {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 10px;
+  min-height: 100px;
+}
+.footer-badges img {
+  height: 100px;
+  width: auto;
+}
